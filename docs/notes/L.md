@@ -37,3 +37,5 @@
 - [게이트 진행] ws7 무발신 키 SOS 실서버 PASS(hello/GPS→capture→JPEG→카드 v2→call_consent, HUD 미러 일치). ws1 실제 안경 제어 모듈 실서버 PASS(hello_ack→key SOS→capture→capture_done 실패→'사진 못 받음/위치로 계속' HUD). G1(음성)·G3·G4는 ws3 /tools·agora_agents, ws6 phone 대기
 - [게이트 진행] ws1 DEMO-002 실안경 제어 모듈 스모크 재통과(hello_ack→key SOS→capture 97ffa0dd→SOS HUD·카메라 없음 경고, 연결 종료). ws7 차례
 - [게이트] 12:2x 전체 라우터 무발신 E2E 3/3 PASS (ws7, DEMO-003 4.93초): SOS→CU 카드 v2→B 건물번호 역질의→주소판 v3→B 재조회→목적지 교체(대치으뜸점→CU 대치메트로칸점, 카드·HUD)→arrived_pending_confirm→confirmed, 발신 없음. 로그 runtime/ws7-no-call-1217/. → **G4 역질의 경로 무발신 PASS**, 길안내 E2E(가짜 GPS) PASS. 남은 것: G1 실음성, G3 실통화(사람이 테스트폰 받을 때), G4 실통화 동시
+- [완료] 키 SOS 뒤 음성 startSOS 진술을 카드에 반영(같은 진술은 버전 유지) — 서버 재시작 반영
+- [배정 12:2x] 실통화 보류(사람 신호 대기). ws3 브라우저 role=b G3 예비·C8·C9 / ws6 가짜 전화 스트림 왕복·F6·F8 / ws2 브리지 지표·B6·A7 형식 / ws1 A6·A7 / ws4 D8·D9 / ws5 길안내 패널·리플레이 시나리오 / ws7 G5 상황판·G7 대본·G6
