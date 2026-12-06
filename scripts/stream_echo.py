@@ -63,7 +63,8 @@ G = "\033[92m"; D = "\033[2m"; Y = "\033[93m"; R = "\033[91m"; B = "\033[1m"; X 
 SILENCE = b"\xff" * 160
 QUESTIONS = ["어디예요?", "다친 사람 있어요?", "편의점 안이에요?"]
 LONG_QUESTION = "지금 어떤 상황인지 아는 대로 전부 말해 주세요."
-BARGE = "잠깐만요, 잠깐만요. 하나만 다시 물어볼게요. 잠깐만요."
+BARGE = "잠깐만요, 잠깐만요."           # 약 1초
+LAST: dict = {}                          # 마지막 실행 결과 (--repeat 요약용)
 
 
 def say(mark: str, text: str) -> None:
@@ -234,6 +235,7 @@ async def fake_phone(server: str, barge: bool, opening_only: bool = False, ring_
                 flat = heard.replace(" ", "")   # 잘림 확인: 첫 낱말과 마지막 문장이 모두 있어야 한다 (8k 받아쓰기는 낱말을 가끔 틀린다)
                 whole = flat.startswith("안녕하세요") and "실제긴급상황이아닙니다" in flat and "말씀드릴게요" in flat[-12:]
                 results["opening_complete"] = whole
+                results["singo_ok"] = "모의신고" in flat
                 say(f"{G}✓" if whole else f"{R}✗", f"고지문 받아쓰기({results['opening_len_s']}s): {heard}")
                 barge = False
             for q in ([] if opening_only else QUESTIONS):
@@ -245,30 +247,33 @@ async def fake_phone(server: str, barge: bool, opening_only: bool = False, ring_
                 await ph.wait_quiet()
                 results["answers"].append({"q": q, "latency_s": lat, "answer_len_s": round(ph.last_voice - got, 1) if got else None})
                 say(f"{G}✓" if got else f"{R}✗", f"“{q}” → 첫 음성 {B}{lat}s{X}{D} (질문 끝 기준)")
-            if barge:
+            results["barge"] = []
+            for after in ((1.2, 4.0) if barge else ()):       # B가 말하기 시작한 지 after초 뒤에 약 1초 끼어든다
                 asked = ph.now() + ph.speak(audio[LONG_QUESTION])
                 while ph.tx:
                     await asyncio.sleep(0.02)
                 got = await ph.wait_voice_after(asked, 20)
-                if got:
-                    await asyncio.sleep(1.2)                      # B가 말하는 도중에 끼어든다
-                    t_barge, before = ph.now(), ph.clears
-                    ph.speak(audio[BARGE])
-                    while ph.clears == before and ph.now() - t_barge < 4 and not ph.done:
-                        await asyncio.sleep(0.01)
-                    if ph.clears > before:
-                        t_clear = ph.last_clear
-                        await asyncio.sleep(1.0)
-                        tail = max(0.0, max(ph.voices, default=0.0) - t_clear)   # clear 뒤에 다시 들린 B 음성
-                        results["barge"] = {"clear_after_s": round(t_clear - t_barge, 2), "b_audio_after_clear_s": round(tail, 2)}
-                        say(f"{G}✓", f"말 끊기: 끼어든 지 {B}{t_clear - t_barge:.2f}s{X}{D} 뒤 clear, 그 뒤 B 음성 {tail:.2f}s 더 옴")
-                    else:
-                        results["barge"] = None
-                        say(f"{R}✗", "말 끊기: 4초 안에 clear가 오지 않음")
-                    ph.tx.clear()
-                    await ph.wait_quiet(2.0, 25)
-                else:
+                if not got:
                     say(f"{Y}!", "긴 질문에 답이 없어 말 끊기를 재지 못함")
+                    continue
+                await asyncio.sleep(max(0.0, got + after - ph.now()))
+                playing = ph.play_end > ph.now()               # 끼어드는 순간 B가 아직 들리고 있었는가
+                t_barge, before = ph.now(), ph.clears
+                ph.speak(audio[BARGE])
+                while ph.clears == before and ph.now() - t_barge < 4 and not ph.done:
+                    await asyncio.sleep(0.005)
+                row = {"after_s": after, "b_playing": playing, "clear_ms": None, "b_heard_after_clear_ms": None}
+                if ph.clears > before:
+                    t_clear = ph.last_clear
+                    await asyncio.sleep(3.0)
+                    heard = sum(1 for v in ph.voices if t_clear < v <= t_clear + 3.0) * 20   # clear 뒤 3초 동안 들린 B 음성
+                    row.update(clear_ms=round((t_clear - t_barge) * 1000), b_heard_after_clear_ms=heard)
+                    say(f"{G}✓", f"말 끊기(+{after}s): {B}{row['clear_ms']}ms{X}{D} 뒤 clear, 그 뒤 3초 동안 B 음성 {heard}ms 들림")
+                else:
+                    say(f"{R}✗" if playing else f"{Y}!", f"말 끊기(+{after}s): clear 없음 (끼어들 때 B 재생 중: {playing})")
+                results["barge"].append(row)
+                ph.tx.clear()
+                await ph.wait_quiet(2.0, 25)
             ph.done = True
             await ws.send(json.dumps({"event": "stop"}))
             await asyncio.gather(*tasks, return_exceptions=True)
@@ -293,6 +298,8 @@ async def fake_phone(server: str, barge: bool, opening_only: bool = False, ring_
         (out / f"{data['incident_id']}_result.json").write_text(json.dumps(results, ensure_ascii=False, indent=1))
         say(f"{D}·", f"B 음성 녹음 {wav}")
         await http.post(f"{server}/api/reset", headers=glasses)
+    LAST.clear()
+    LAST.update(results)
     print()
     return 0
 
@@ -305,10 +312,25 @@ async def main() -> None:
     p.add_argument("--server", default="http://127.0.0.1:8000")
     p.add_argument("--no-barge", action="store_true")
     p.add_argument("--opening-only", action="store_true", help="고지문만 받고 받아쓰기로 잘림 여부 확인")
+    p.add_argument("--repeat", type=int, default=1, help="N번 되풀이하고 요약 (음질 비교용)")
     p.add_argument("--ring", type=float, default=0.0, help="받기 전 벨 울리는 시간(초) 흉내")
     a = p.parse_args()
     if a.fake_phone:
-        sys.exit(await fake_phone(a.server, not a.no_barge, a.opening_only, a.ring))
+        runs, rc = [], 0
+        for _ in range(a.repeat):
+            LAST.clear()
+            rc |= await fake_phone(a.server, not a.no_barge, a.opening_only, a.ring)
+            if LAST:
+                runs.append(dict(LAST))
+        if a.repeat > 1 and runs:
+            first = [r["opening_first_audio_s"] for r in runs]
+            line = (f"N={len(runs)} · 첫 음성 평균 {sum(first) / len(first):.2f}s (최소 {min(first):.2f} / 최대 {max(first):.2f}) "
+                    f"· 재생 대기열 최대 {max(r['backlog_max_s'] for r in runs):.2f}s · 발화 중 끊김 합 {sum(r['underruns'] for r in runs)}")
+            if a.opening_only:
+                line += (f" · '모의 신고' 정확 {sum(bool(r.get('singo_ok')) for r in runs)}/{len(runs)}"
+                         f" · 고지문 전체 {sum(bool(r.get('opening_complete')) for r in runs)}/{len(runs)}")
+            print(f"  {G}{B}요약{X} {line}\n")
+        sys.exit(rc)
     if a.selftest:
         await selftest(a.port)
         return
