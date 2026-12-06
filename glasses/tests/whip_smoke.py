@@ -19,8 +19,11 @@ from server.config import settings
 
 async def run(base_url="http://127.0.0.1:8000"):
     headers = {"Authorization": f"Bearer {settings.GLASSES_TOKEN}", "ngrok-skip-browser-warning": "1"}
+    question = ROOT / "prep/whip_question.wav"
+    if not question.is_file():
+        raise SystemExit("The prepared Korean audio fixture prep/whip_question.wav is required.")
     pc = RTCPeerConnection(RTCConfiguration())
-    player = MediaPlayer(str(ROOT / "prep/whip_question.wav"))
+    player = MediaPlayer(str(question))
     pc.addTrack(player.audio)
     result = {"audio_peak_rms": 0, "korean_user": False, "korean_agent": False}
     readers = []
@@ -40,7 +43,7 @@ async def run(base_url="http://127.0.0.1:8000"):
     session_url = None
     async with httpx.AsyncClient(timeout=25) as client:
         try:
-            reserved = await client.post(voice, headers=headers)
+            reserved = await client.post(voice, headers=headers, json={"captionMode": "relay"})
             result["reserve"] = reserved.status_code
             reserved.raise_for_status()
             session = reserved.json()
@@ -67,15 +70,23 @@ async def run(base_url="http://127.0.0.1:8000"):
             started.raise_for_status()
             state = (await client.get(base_url + "/api/state")).json()["agent_a"]
             result["registered"] = bool(state["id"] and state["channel"] == whip["channel"] and state["uid"] == "1000")
+            result["live_captions"] = False
+            revision = 0
             deadline = time.monotonic() + 32
             while time.monotonic() < deadline:
                 await asyncio.sleep(2)
                 history = await client.post(session_url + "/transcripts", headers=headers)
                 history.raise_for_status()
+                if session.get("captionMode") == "relay" and not result["live_captions"]:
+                    captions = await client.post(session_url + f"/captions?after={revision}", headers=headers)
+                    if captions.is_success:
+                        frame = captions.json()
+                        revision = frame["revision"]
+                        result["live_captions"] = frame["status"] == "connected" and bool(frame["messages"])
                 for turn in history.json()["transcripts"]:
                     if any("가" <= c <= "힣" for c in turn["text"]):
                         result["korean_" + ("agent" if turn["role"] == "assistant" else "user")] = True
-                if result["korean_user"] and result["korean_agent"] and result["audio_peak_rms"] > 40:
+                if result["korean_user"] and result["korean_agent"] and result["live_captions"] and result["audio_peak_rms"] > 40:
                     break
         finally:
             try:
@@ -89,7 +100,7 @@ async def run(base_url="http://127.0.0.1:8000"):
                 player.audio.stop()
                 print(json.dumps(result, ensure_ascii=False))
     return (result["identities_match"] and result["registered"] and result["korean_user"] and
-            result["korean_agent"] and result["audio_peak_rms"] > 40 and result["stop"] == 200)
+            result["korean_agent"] and result["live_captions"] and result["audio_peak_rms"] > 40 and result["stop"] == 200)
 
 if __name__ == "__main__":
     try:

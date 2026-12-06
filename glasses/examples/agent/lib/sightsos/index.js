@@ -16,6 +16,8 @@ export function createSightSos({
   sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
 }) {
   let activeCapture;
+  let activeRequest;
+  const delivered = new Set();
   let stopped = false;
   const set = (patch) => {
     if (!page.unloaded && !stopped) page.setData(patch);
@@ -23,7 +25,11 @@ export function createSightSos({
 
   async function capture(msg) {
     const requestId = msg.request_id;
-    if (!requestId || stopped) return;
+    if (!requestId || stopped || requestId === activeRequest) return;
+    if (delivered.has(requestId)) {
+      channel.captureDone(requestId, true, null);
+      return;
+    }
     if (activeCapture || page.photoController || page.pageHidden || page.data.closing) {
       channel.captureDone(requestId, false, 'camera busy');
       return;
@@ -32,6 +38,7 @@ export function createSightSos({
     const controller = new AbortController();
     const { signal } = controller;
     activeCapture = controller;
+    activeRequest = requestId;
     const timeout = setTimeout(() => controller.abort(), 15000);
     set({
       sosCameraOpen: true,
@@ -61,9 +68,13 @@ export function createSightSos({
         cancelled,
       ]);
       if (signal.aborted) throw new Error('capture cancelled');
+      delivered.add(requestId);
+      if (delivered.size > 32) delivered.delete(delivered.values().next().value);
       channel.captureDone(requestId, true, null);
       // This is the same exposure. Its separate RTM receipt must not delay the card.
-      page.shareCaptureWithVoice?.(bytes);
+      void Promise.resolve()
+        .then(() => page.shareCaptureWithVoice?.(bytes))
+        .catch(() => {});
     } catch (error) {
       if (!stopped)
         channel.captureDone(requestId, false, signal.aborted ? 'capture cancelled' : error.message);
@@ -72,6 +83,7 @@ export function createSightSos({
       if (page.data.sosCameraOpen) set({ sosCameraOpen: false });
       set({ captureLabel: '' });
       activeCapture = undefined;
+      activeRequest = undefined;
     }
   }
 

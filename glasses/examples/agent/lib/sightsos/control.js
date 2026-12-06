@@ -49,17 +49,34 @@ export function createControlChannel({
     }
   }
 
-  function send(obj) {
-    if (ws && ws.readyState === 1) {
-      ws.send(JSON.stringify(obj));
+  function writeFrame(obj) {
+    const sock = ws;
+    if (!sock || sock.readyState !== 1) return false;
+    try {
+      sock.send(JSON.stringify(obj));
       return true;
+    } catch {
+      // The radio can disconnect between readyState and send.
+      ws = null;
+      try {
+        sock.close();
+      } catch {
+        /* already closed */
+      }
+      setState('closed');
+      scheduleReconnect();
+      return false;
     }
+  }
+
+  function send(obj) {
+    if (writeFrame(obj)) return true;
     if (obj.type === 'sos' || obj.type === 'capture_done') queue.push(obj); // 중요한 건 다시 붙으면 보낸다
     return false;
   }
 
   function flush() {
-    while (queue.length && ws && ws.readyState === 1) ws.send(JSON.stringify(queue.shift()));
+    while (queue.length && writeFrame(queue[0])) queue.shift();
   }
 
   function connect() {
@@ -78,7 +95,7 @@ export function createControlChannel({
       if (ws !== sock) return;
       attempt = 0;
       setState('open');
-      sock.send(JSON.stringify({ type: 'hello', device: 'rokid', app_version: appVersion }));
+      if (!writeFrame({ type: 'hello', device: 'rokid', app_version: appVersion })) return;
       flush();
       sentFixTs = 0; // 다시 붙으면 마지막 위치를 한 번 더 보낸다
     };

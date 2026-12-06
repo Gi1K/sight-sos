@@ -250,17 +250,12 @@ export function createAgoraAgentFactory({
             ...errorInfo(error),
           });
           // A lost HTTP response does not prove that the cloud failed to create the agent.
-          uncertainUntil = Date.now() + 60_000;
+          if (!(error.statusCode >= 400 && error.statusCode < 500))
+            uncertainUntil = Date.now() + 60_000;
           throw error;
         }
       },
       async stop() {
-        if (!agentId && uncertainUntil && useSightSos) {
-          // A shared channel can also host the browser fallback. Never stop its agent by channel.
-          if (Date.now() < uncertainUntil)
-            throw new Error('Cloud start reconciliation is pending.');
-          uncertainUntil = 0;
-        }
         if (!agentId && uncertainUntil) {
           log('agent.reconciling', { sessionId, channel, cloudEndpoint: client.getCurrentURL() });
           try {
@@ -270,6 +265,9 @@ export function createAgoraAgentFactory({
             );
             for await (const found of page) {
               if (found.agent_id) {
+                // Shared-channel agents cannot be identified by channel alone. Keep the
+                // reservation until idle_timeout clears it or the channel is empty.
+                if (useSightSos) throw new Error('Cloud start reconciliation is pending.');
                 log('agent.reconcile_found', { sessionId, channel, agentId: found.agent_id });
                 await stopAgent(found.agent_id);
               }

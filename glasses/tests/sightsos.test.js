@@ -297,6 +297,7 @@ test('evidence takes one fresh photo, keeps the newer server HUD and shares the 
   });
   const pending = app._capture({ request_id: 'e2', purpose: 'evidence' });
   assert.equal(page.data.captureLabel, '추가 확인 촬영');
+  await app._capture({ request_id: 'e2', purpose: 'evidence' });
   const colliding = app._capture({ request_id: 'i3', purpose: 'initial' });
   await colliding;
   handlers.onMessage({
@@ -315,6 +316,10 @@ test('evidence takes one fresh photo, keeps the newer server HUD and shares the 
   assert.equal(uploads[0].capturedAt, 12345);
   assert.equal(uploads[0].bytes, images[0]);
   assert.equal(page.data.hud.l3, '통화 중');
+  await app._capture({ request_id: 'e2', purpose: 'evidence' });
+  assert.deepEqual(done.at(-1), ['e2', true, null]);
+  assert.equal(uploads.length, 1);
+  assert.equal(images.length, 1);
 });
 
 test('hiding or unloading cancels a slow shutter without uploading its late result', async () => {
@@ -345,4 +350,29 @@ test('hiding or unloading cancels a slow shutter without uploading its late resu
     await new Promise(setImmediate);
     assert.deepEqual(done, exit === 'stop' ? [] : [['r1', false, 'capture cancelled']]);
   }
+});
+
+test('a socket write failure retains the SOS until the next hello succeeds', () => {
+  const timers = new FakeTimers();
+  const { FakeWs, sockets } = fakeWsClass();
+  const ch = createControlChannel({
+    backendURL: 'https://host',
+    token: 't',
+    WebSocketImpl: FakeWs,
+    geolocation: null,
+    timers,
+  });
+  ch.start();
+  sockets[0].open();
+  sockets[0].send = () => {
+    throw new Error('disconnected');
+  };
+  assert.equal(ch.sos(), false);
+  timers.advance(1000);
+  sockets[1].open();
+  assert.deepEqual(
+    sockets[1].sent.map((msg) => msg.type),
+    ['hello', 'sos'],
+  );
+  ch.stop();
 });
