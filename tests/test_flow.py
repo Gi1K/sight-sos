@@ -5,6 +5,8 @@ import types
 
 import pytest
 
+import server.services
+
 from server.config import settings
 from server.core import flow, hub
 from server.core.models import CallState
@@ -72,7 +74,9 @@ async def test_call_needs_consent_then_places_and_offers_nav(env, monkeypatch):
         placed.append(incident.incident_id)
         return CallState(mode="agora_bridge", status="queued", call_id="c1", agent_b_id="b1")
 
-    monkeypatch.setitem(sys.modules, "server.services.phone_call", types.SimpleNamespace(place_call=place_call))
+    fake = types.SimpleNamespace(place_call=place_call)
+    monkeypatch.setitem(sys.modules, "server.services.phone_call", fake)
+    monkeypatch.setattr(server.services, "phone_call", fake, raising=False)
     inc = await flow.start_sos(None, "key")
     assert (await flow.request_call(False)).status == "none" and not placed
     call = await flow.request_call(True)
@@ -98,6 +102,7 @@ async def test_call_needs_consent_then_places_and_offers_nav(env, monkeypatch):
 
 async def test_call_without_phone_module_fails_honestly(env, monkeypatch):
     monkeypatch.setitem(sys.modules, "server.services.phone_call", None)  # import → ModuleNotFoundError
+    monkeypatch.delattr(server.services, "phone_call", raising=False)
     inc = await flow.start_sos(None, "key")
     await flow.request_call(True)
     await _settle()
