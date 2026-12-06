@@ -234,7 +234,7 @@ test('capture command: open camera, take, close, upload, report capture_done', a
   assert.deepEqual(states, [true, false]);
   assert.deepEqual(sent, [{ id: 'r9', ok: true, err: null }]);
   handlers.onMessage({ type: 'hud', lines: ['A', 'B', 'C'], level: 'nav' });
-  assert.deepEqual(page.data.hud, { main: 'A', l2: 'B', l3: 'C', level: 'nav' });
+  assert.deepEqual(page.data.hud, { main: 'A', l2: 'B', l3: 'C', level: 'nav', turn: null });
 });
 
 test('capture failure reports ok=false with reason and closes camera', async () => {
@@ -414,4 +414,29 @@ test('a zero pair is never sent or replayed; either zero coordinate alone and th
     ],
   );
   ch.stop();
+});
+
+test('turn indications accept all eight maneuvers and hide stale or out-of-range turns', () => {
+  const view = (dir, dist_m, level = 'nav') => hudView({ level, turn: { dir, dist_m } }).turn;
+  const dirs = [
+    'left',
+    'right',
+    'straight',
+    'uturn',
+    'slight_left',
+    'slight_right',
+    'crosswalk',
+    'arrive',
+  ];
+  const signs = dirs.map((dir) => view(dir, 60));
+  assert.equal(new Set(signs.map((turn) => turn.parts.join(' '))).size, 8);
+  assert.ok(signs.every((turn) => turn.parts.length >= 3 && turn.meters === 60 && !turn.near));
+  assert.equal(view('right', 16).near, false);
+  assert.equal(view('right', 15).near, true);
+  assert.equal(view('arrive', 0).meters, 0);
+  for (const meters of [61, -1, '12', 1.5, null, Infinity])
+    assert.equal(view('left', meters), null);
+  for (const level of ['info', 'warn']) assert.equal(view('arrive', 0, level), null);
+  assert.equal(view('unknown', 12), null);
+  for (const turn of [undefined, null]) assert.equal(hudView({ level: 'nav', turn }).turn, null);
 });
