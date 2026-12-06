@@ -197,3 +197,10 @@ async def test_evidence_reply_sent_at_only_when_speak_succeeds(env, monkeypatch)
     await _settle()
     ev = inc.evidence[-1]
     assert ev.reply_text == "본인이 지금은 확인하기 어렵대요." and ev.reply_sent_at
+
+
+async def test_zero_gps_is_ignored(env):
+    await flow.on_glasses_message({"type": "gps", "lat": 0, "lng": 0, "accuracy_m": 5, "ts": 1})
+    assert flow.state.last_gps is None
+    await flow.on_glasses_message({"type": "gps", "lat": 37.5, "lng": 127.06, "accuracy_m": 5, "ts": 1})
+    assert flow.state.last_gps.lat == 37.5

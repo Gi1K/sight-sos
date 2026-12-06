@@ -131,6 +131,10 @@ async def on_glasses_message(msg: dict) -> None:
             _spawn(_start_agent_a(), "start_agent_a")
     elif t == "gps":
         try:
+            lat, lng = float(msg["lat"]), float(msg["lng"])
+            if not (-90 <= lat <= 90 and -180 <= lng <= 180) or (abs(lat) < 1e-6 and abs(lng) < 1e-6):
+                _note_bad_gps(lat, lng)  # (0,0) = 위치 미확정(실안경 13:30). 카드·길안내에 넣지 않는다
+                return
             await on_gps(GpsFix(lat=float(msg["lat"]), lng=float(msg["lng"]), accuracy_m=msg.get("accuracy_m"),
                                 ts=int(msg.get("ts") or now_ms()), source="live_gps"))
         except (KeyError, TypeError, ValueError):
@@ -142,6 +146,17 @@ async def on_glasses_message(msg: dict) -> None:
             await _on_capture_failed(str(msg.get("request_id") or ""), str(msg.get("error") or "")[:80])
     elif t == "log":
         log.info("glasses: %s", str(msg.get("msg"))[:200])
+
+
+_bad_gps_count = 0
+
+
+def _note_bad_gps(lat: float, lng: float) -> None:
+    global _bad_gps_count
+    _bad_gps_count += 1
+    if _bad_gps_count in (1, 10) or _bad_gps_count % 100 == 0:  # 로그 폭주 방지
+        log.warning("invalid gps ignored (%s, %s) x%d", lat, lng, _bad_gps_count)
+        incident_log("gps_invalid", lat=lat, lng=lng, count=_bad_gps_count)
 
 
 async def _start_agent_a() -> None:
