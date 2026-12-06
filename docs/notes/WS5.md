@@ -28,7 +28,8 @@
 
 ## I5 통합과 `docs/10_DEVICE_TEST.md` 대본용
 
-- 서버 `core.flow.start_navigation`과 `on_gps`가 WS5 서비스를 연결해야 한다. `tmap.route(fix, target)`에서 한 번 받은 경로를 보관하고 `nav.progress`로 GPS를 처리한다. 연속 이탈 2회에서만 재요청하고, `NAV_MODE=static` 또는 `RouteUnavailable`에서는 방향 없는 HUD를 보낸다.
+- [완료] L4 길안내 `core.flow.start_navigation`, `on_gps`의 길안내 처리, `confirm_arrival`을 연결했다. 도구 응답 전에 새 목적지를 카드와 HUD에 반영하고 TMAP은 백그라운드로 조회한다. 목적지 변경 시 기존 조회와 도착 질문을 정리한다. 연속 이탈 2회에서 재조회하고 정확도 50m 초과 또는 경로 조회 실패 시 방향을 표시하지 않는다. 20m 진입 뒤 착용자 응답으로만 도착을 확정한다.
+- [완료] `uv run pytest -q tests/test_nav_flow.py tests/test_nav.py tests/test_facilities.py` 21개, `uv run pytest -q` 75개 통과. 테스트용 도구·웹소켓 라우터와 `scripts/fake_glasses.py`로 CU 도착 대기 → 다른 건물 목적지 교체 → GPS 갱신 → 대치으뜸점 도착 대기 → 착용자 확인을 검증했다.
 - 안경 대여 시 대본 §4에서 제니스타워 지상 입구 기준 대치으뜸점 도보 안내를 켠다. 목적지·다음 안내·남은 거리 세 줄을 읽을 수 있는지, 안전한 보행 구간을 이동할 때 안내와 거리가 바뀌는지 본다. GPS 오차가 50m를 넘으면 방향 안내가 멈추는지 확인한다.
 - 모의 GPS 테헤란로88길 10으로 전환했다면 첫 목적지에서 도착 확인이 바로 뜬다. “다른 데 알려줘”로 대치으뜸점을 선택해 HUD와 카드 목적지가 교체되는지 본다. 현재 모의 GPS가 고정된 동안에는 보행 진척 확인에 별도의 GPS 재생 입력이 필요하다.
 - 도착 20m 확인과 두 메트로칸 점포의 실제 출입문 구분은 외부 테스트에서 기록한다. 지상에서 GPS 정확도를 먼저 확인한다.

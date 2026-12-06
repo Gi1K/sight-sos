@@ -4,14 +4,17 @@
 완성(L4 흐름, L5 역질의)은 lead가 docs/briefs/L-lead.md 2단계대로 채운다.
 다른 레인은 이 함수들만 부른다.
 """
+import asyncio
 import json
 import logging
 import uuid
+from dataclasses import dataclass, field
 
 from server.config import ROOT, settings
 from server.core import hub
 from server.core.models import CallState, EvidenceRequest, GpsFix, Incident, NavUpdate, Facility, SituationCard
 from server.core.state import now_ms, state
+from server.services import nav, tmap
 
 log = logging.getLogger("sightsos.flow")
 LOG_DIR = ROOT / "runtime" / "logs"
@@ -101,7 +104,9 @@ async def start_sos(statement: str | None, trigger: str) -> Incident:
 
 async def on_gps(fix: GpsFix) -> None:
     state.last_gps = fix
-    # L4: 길안내 중이면 nav.progress → hud_lines → speak_line, 정확도 50m 초과 일시정지, 이탈 2회 재조회, 20m 도착 확인
+    run = _navigation
+    if run and _current_navigation(run) and run.incident.nav.status != "confirmed":
+        await _advance_navigation(run, current_gps() or fix)
 
 
 async def on_photo(request_id: str, path: str, captured_at: int, source: str) -> None:
@@ -144,6 +149,161 @@ async def on_call_status(call_id: str, status: str, hangup_cause: str | None = N
 
 
 # ───────────── 길안내 ─────────────
+@dataclass(slots=True)
+class _Navigation:
+    incident: Incident
+    target: Facility
+    route: tmap.Route | None = None
+    lookup: asyncio.Task[None] | None = None
+    route_unavailable: bool = False
+    off_route_fixes: int = 0
+    last_guidance: NavUpdate | None = None
+    arrival_declined: bool = False
+    speech: set[asyncio.Task[None]] = field(default_factory=set)
+
+
+_navigation: _Navigation | None = None
+
+
+def _current_navigation(run: _Navigation) -> bool:
+    return _navigation is run and state.incident is run.incident
+
+
+def _usable_nav_fix(fix: GpsFix) -> bool:
+    return (-90 <= fix.lat <= 90 and -180 <= fix.lng <= 180
+            and (fix.accuracy_m is None or 0 <= fix.accuracy_m <= nav.MAX_ACCURACY_M))
+
+
+def _announce_navigation(run: _Navigation, text: str, *, during_status: str | None) -> None:
+    async def speak() -> None:
+        status = run.incident.nav.status
+        if _current_navigation(run) and status != "confirmed" and during_status in (None, status):
+            await announce(text)
+
+    task = asyncio.create_task(speak())
+    run.speech.add(task)
+    task.add_done_callback(run.speech.discard)
+
+
+async def _publish_navigation(
+    run: _Navigation, fix: GpsFix, update: NavUpdate, *, loading: bool = False, intro: str = "",
+) -> None:
+    if not _current_navigation(run) or run.incident.nav.status == "confirmed":
+        return
+
+    inc = run.incident
+    previous = inc.nav.last
+    previous_status = inc.nav.status
+    lang = settings.DEMO_LANG
+    en = lang == "en"
+    speech = None
+    if loading or update.paused_reason or update.off_route:
+        inc.nav.status = "paused"
+        if update.paused_reason == "low_accuracy" and (not previous or previous.paused_reason != "low_accuracy"):
+            speech = "GPS accuracy is low. Guidance is paused." if en else "위치 정확도가 낮아서 잠시 안내를 멈출게요."
+        elif update.paused_reason == "route_unavailable" and (not previous or previous.paused_reason != "route_unavailable"):
+            speech = ("I couldn't get a walking route. Guidance is paused." if en
+                      else "경로를 확인하지 못했어요. 방향 안내는 하지 않을게요.")
+    elif update.arrived:
+        inc.nav.status = "arrived_pending_confirm"
+        if inc.pending_question in (None, "nav_consent"):
+            inc.pending_question = "arrival_confirm"
+            speech = nav.speak_line(None, update, lang)
+    else:
+        inc.nav.status = "active"
+        speech = nav.speak_line(run.last_guidance, update, lang)
+        run.last_guidance = update
+
+    inc.nav.last = update
+    location_changed = (-90 <= fix.lat <= 90 and -180 <= fix.lng <= 180 and inc.card.location != fix)
+    if location_changed:
+        inc.card.location = fix
+    if (location_changed or inc.card.navigation_status != inc.nav.status
+            or inc.card.destination_place_id != run.target.id):
+        _touch_card()
+    if previous_status != inc.nav.status:
+        incident_log("navigation_status", place_id=run.target.id, status=inc.nav.status,
+                     paused_reason=update.paused_reason, off_route=update.off_route)
+
+    if loading:
+        lines = [run.target.name, "Finding route" if en else "도보 경로 확인 중", ""]
+    elif run.arrival_declined and update.paused_reason == "static_mode":
+        lines = [run.target.name, "Arrival unconfirmed" if en else "도착 미확인", ""]
+    else:
+        lines = nav.hud_lines(update, lang)
+    status = inc.nav.status
+    level = "warn" if inc.nav.status == "paused" and not loading else "nav"
+    await hub.hud(lines, level)
+    if _current_navigation(run) and (intro or speech):
+        _announce_navigation(run, " ".join(part for part in (intro, speech) if part),
+                             during_status=None if intro else status)
+
+
+def _request_navigation_route(run: _Navigation, fix: GpsFix) -> None:
+    if run.lookup is not None:
+        return
+    run.off_route_fixes = 0
+    incident_log("navigation_route_requested", place_id=run.target.id, reroute=run.route is not None)
+    run.lookup = asyncio.create_task(_fetch_navigation_route(run, fix))
+
+
+async def _fetch_navigation_route(run: _Navigation, fix: GpsFix) -> None:
+    try:
+        route = await tmap.route(fix, run.target)
+    except tmap.RouteUnavailable:
+        route = None
+    finally:
+        run.lookup = None
+    if not _current_navigation(run) or run.incident.nav.status == "confirmed":
+        return
+
+    run.route = route
+    run.route_unavailable = route is None
+    run.last_guidance = None
+    incident_log("navigation_route_ready" if route else "navigation_route_unavailable",
+                 place_id=run.target.id, distance_m=route.total_distance_m if route else None)
+    # GPS frames can arrive while TMAP is serving the request.
+    await _advance_navigation(run, current_gps() or fix, count_off_route=False)
+
+
+async def _advance_navigation(run: _Navigation, fix: GpsFix, *, count_off_route: bool = True) -> None:
+    inc = run.incident
+    if inc.nav.status == "arrived_pending_confirm":
+        if inc.nav.last is not None:
+            await _publish_navigation(run, fix, inc.nav.last)
+        return
+
+    loading = False
+    if not _usable_nav_fix(fix):
+        previous = inc.nav.last
+        distance = previous.remaining_m if previous else nav.static_update(fix, run.target).remaining_m
+        update = NavUpdate(facility=run.target, remaining_m=distance, paused_reason="low_accuracy")
+    elif settings.NAV_MODE == "static":
+        update = nav.static_update(fix, run.target)
+    elif run.route_unavailable:
+        update = nav.static_update(fix, run.target).model_copy(update={"paused_reason": "route_unavailable"})
+    elif run.route is None or run.lookup is not None:
+        _request_navigation_route(run, fix)
+        update = nav.static_update(fix, run.target).model_copy(update={"paused_reason": None})
+        loading = True
+    else:
+        update = nav.progress(run.route, fix)
+        if run.arrival_declined:
+            if update.arrived:
+                update = nav.static_update(fix, run.target)
+            else:
+                run.arrival_declined = False
+        if update.off_route and count_off_route:
+            run.off_route_fixes += 1
+            if run.off_route_fixes >= 2:
+                _request_navigation_route(run, fix)
+                loading = True
+
+    if loading or not update.off_route:
+        run.off_route_fixes = 0
+    await _publish_navigation(run, fix, update, loading=loading)
+
+
 async def find_help_places(exclude_current: bool = False) -> list[tuple[Facility, float]]:
     fix = current_gps()
     if not fix:
@@ -165,18 +325,78 @@ def _building(road_address: str) -> str:
 
 
 async def start_navigation(place_id: str | None) -> NavUpdate | None:
+    global _navigation
+    from server.services.facilities import load_facilities, nearest
+
     incident_log("navigation_requested", place_id=place_id)
-    # L4: 목표 선택(없으면 가장 가까운 곳) → tmap.route(실패 시 paused) 또는 static_update → HUD·announce
-    #     길안내 중 재호출 = 목적지 교체 (진행·도착 대기 초기화)
-    return None
+    inc = state.incident
+    fix = current_gps()
+    if inc is None or fix is None:
+        return None
+    if place_id is None:
+        places = nearest(fix.lat, fix.lng, k=1)
+        target = places[0][0] if places else None
+    else:
+        target = next((facility for facility in load_facilities()
+                       if facility.id == place_id and facility.operating is not False), None)
+    if target is None:
+        return None
+
+    old_run = _navigation
+    if old_run and _current_navigation(old_run):
+        if old_run.lookup:
+            old_run.lookup.cancel()
+        for speech in old_run.speech:
+            speech.cancel()
+
+    switching = inc.nav.target is not None and inc.nav.target.id != target.id
+    run = _Navigation(inc, target)
+    _navigation = run
+    inc.nav.target = target
+    inc.nav.last = None
+    inc.nav.status = "paused"
+    if inc.pending_question in ("nav_consent", "arrival_confirm"):
+        inc.pending_question = None
+
+    update = nav.static_update(fix, target)
+    usable_fix = _usable_nav_fix(fix)
+    loading = usable_fix and settings.NAV_MODE != "static"
+    if not usable_fix:
+        update.paused_reason = "low_accuracy"
+    elif loading:
+        update.paused_reason = None
+        _request_navigation_route(run, fix)
+
+    if settings.DEMO_LANG == "en":
+        intro = f"I switched your destination to {target.name}." if switching else f"Your destination is {target.name}."
+        if usable_fix:
+            intro += f" It's about {round(update.remaining_m)} meters away in a straight line."
+    else:
+        intro = f"새 목적지는 {target.name}이에요." if switching else f"목적지는 {target.name}이에요."
+        if usable_fix:
+            intro += f" 직선거리로 약 {round(update.remaining_m)}미터예요."
+    await _publish_navigation(run, fix, update, loading=loading, intro=intro)
+    return update
 
 
 async def confirm_arrival(arrived: bool, got_help: bool | None) -> None:
     inc = state.incident
-    if inc and arrived:
+    run = _navigation
+    if not inc or not run or not _current_navigation(run) or inc.nav.status != "arrived_pending_confirm":
+        return
+    if inc.pending_question == "arrival_confirm":
+        inc.pending_question = None
+    incident_log("arrival_confirm", place_id=run.target.id, arrived=arrived, got_help=got_help)
+    if arrived:
         inc.nav.status = "confirmed"
         _touch_card()
-    incident_log("arrival_confirm", arrived=arrived, got_help=got_help)  # 도착 ≠ 구조 완료
+        message = "Arrival confirmed" if settings.DEMO_LANG == "en" else "도착을 확인했어요"
+        await hub.hud([run.target.name, message, ""], "info")
+    else:
+        run.arrival_declined = True
+        fix = current_gps()
+        if fix:
+            await _publish_navigation(run, fix, nav.static_update(fix, run.target))
 
 
 # ───────────── 카드·역질의 ─────────────
