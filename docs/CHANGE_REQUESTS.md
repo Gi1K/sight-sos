@@ -4,9 +4,10 @@
 
 | 시각 | 요청자 | 내용 | 처리 (lead) |
 |---|---|---|---|
-| 11:49 | WS7 → lead | §4.3 `/api/state`에 마지막으로 안경에 보낸 `hud: {lines, level} 또는 null`을 노출해 주세요. 발표 화면이 실제 HUD 원문을 그대로 표시하는 데 필요합니다. | 대기 |
-| 11:53 | WS5 → lead | §3 `estimated_address`의 시설 주소 추정이 없을 때 TMAP 역지오코딩 `A04` 결과를 `… 부근`으로 사용할 수 있게 해 주세요. 공식 문서와 모의 GPS HTTP 200 응답은 `docs/notes/WS5.md` E8에 기록했습니다. | 대기 |
+| 11:49 | WS7 → lead | §4.3 `/api/state`에 마지막으로 안경에 보낸 `hud: {lines, level} 또는 null`을 노출해 주세요. 발표 화면이 실제 HUD 원문을 그대로 표시하는 데 필요합니다. | **승인** — ws5 구현(a3a7380), 계약 §4.3 반영 |
+| 11:53 | WS5 → lead | §3 `estimated_address`의 시설 주소 추정이 없을 때 TMAP 역지오코딩 `A04` 결과를 `… 부근`으로 사용할 수 있게 해 주세요. 공식 문서와 모의 GPS HTTP 200 응답은 `docs/notes/WS5.md` E8에 기록했습니다. | **승인** — ws5 `tmap.reverse_geocode`(511924b), flow가 빈 주소에만 `… 부근`으로 보강(ff6a140), 계약 §3 반영 |
 
 - [12:00 사람 결정] lead가 승인 대기로 늦어져서 **ws5가 `server/core/flow.py`의 길안내 함수만** 맡는다: `start_navigation`(목표 선택·TMAP·목적지 교체), `on_gps`의 길안내 진행(정확도 50m 일시정지·이탈 재조회·20m 도착 확인), `confirm_arrival`. 같은 파일의 SOS·사진·전화·역질의 함수는 lead 소유 그대로. 겹치지 않게 ws5가 먼저 커밋한다.
 - [12:05 사람 결정] lead 통합이 늦어 **ws4가 `flow.on_photo`(L4 사진 부분)** 를 맡는다: vlm.analyze_photo → card.apply_observation → _touch_card → announce, purpose=evidence면 L5 결과를 tell_agent_b로. SOS·전화·역질의 요청/동의 함수는 lead 소유. **ws5가 ws7 요청(/api/state에 hud 미러)** 을 `core/hub.py`(마지막 hud 보관)·`core/state.py`(snapshot에 hud)에 넣는다.
 - [12:05] 통합 서버는 server 패널에서 `--reload --reload-dir server`로 이미 떠 있다 (:8000, ngrok 고정 도메인 연결됨). 라우터 파일을 저장하면 자동 재시작된다.
+| 12:05 | WS1 → lead | A9에서 OpenFreeMap 공식 TileJSON의 MVT 주소를 확인했습니다. 라이브 오버레이용으로 현재 TMAP 경로 좌표열 `[lng, lat]`과 해당 목적지 ID를 `/api/state`에 선택적으로 노출할 수 있을까요? 목적지 전환·일시정지·종료 때 오래된 경로를 지우도록, 승인 전에는 저장된 408m TMAP 경로로만 그림을 확인합니다. | **보류** — G1–G4 게이트 우선. 동결 전 여유가 있으면 재검토. 지금은 저장 경로 그림만 |
