@@ -13,7 +13,8 @@
 - 역질의 왕복         evidence_done.round_trip_ms                    (B가 물은 순간 → 새 관측을 B에게 전달)
 - 브리지 프레임 간격  phone_bridge_closed의 in_gap_max_ms / out_gap_max_ms (발화 중 최대, ws2 브리지)
 - 브리지 안 대기      phone_bridge_closed의 queue_wait_max_ms (Agora에서 받은 뒤 전화 쪽으로 꺼낼 때까지)
-- 전화 스트림         phone_stream_end의 first_out_s(스트림 시작 → B 첫 음성), frames_in/out, clears, secs (ws6 /ws/phone)
+- 전화 스트림         phone_stream_end의 first_out_s(스트림 시작 → B 첫 음성), frames_in/out, clears, secs,
+                      backlog_max_s(전화 쪽으로 아직 못 내보낸 B 음성의 최대 길이) (ws6 /ws/phone)
 """
 import argparse
 import json
@@ -89,6 +90,7 @@ def summarize(incident: str, run: list[dict]) -> dict:
         "phone_frames_out": stream.get("frames_out"),
         "phone_clears": stream.get("clears"),
         "phone_stream_secs": stream.get("secs"),
+        "phone_backlog_max_s": stream.get("backlog_max_s"),
         "bridge_seconds_in": sum(b.get("seconds_in") or 0 for b in bridges) if bridges else None,
         "bridge_dropped_in": sum(b.get("dropped_in") or 0 for b in bridges) if bridges else None,
     }
@@ -127,7 +129,7 @@ def gap(ms) -> str:
 
 def table(rows: list[dict]) -> str:
     head = ["인시던트", "시각", "SOS→첫 카드", "SOS→발신 요청", "요청→연결", "B 첫 음성", "역질의 왕복",
-            "브리지 간격(수신/송신)", "브리지 대기"]
+            "브리지 간격(수신/송신)", "브리지 대기", "전화 대기열"]
     import time
     body = []
     for r in rows:
@@ -141,7 +143,8 @@ def table(rows: list[dict]) -> str:
         body.append([r["incident"], time.strftime("%H:%M:%S", time.localtime(r["sos_at"] / 1000)), card,
                      secs(r["sos_to_call_requested_ms"]), secs(r["call_requested_to_connected_ms"]),
                      "—" if r["phone_first_audio_s"] is None else f"{r['phone_first_audio_s']:.1f}s", ev, bridge,
-                     gap(r["bridge_queue_wait_max_ms"])])
+                     gap(r["bridge_queue_wait_max_ms"]),
+                     "—" if r["phone_backlog_max_s"] is None else f"{r['phone_backlog_max_s']:.1f}s"])
 
     def width(s: str) -> int:  # 한글은 두 칸
         return sum(2 if ord(c) > 0x1100 else 1 for c in s)

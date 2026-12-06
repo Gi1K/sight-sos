@@ -18,7 +18,9 @@ from server.config import ROOT, settings
 log = logging.getLogger("sightsos.bridge")
 
 FRAME_BYTES = 640            # 20ms @ 16kHz mono PCM16
-MAX_QUEUE_FRAMES = 500       # 수신 큐 상한 (SDK는 10ms 프레임 → 약 5초). 넘치면 오래된 것부터 버린다
+# 수신 큐 상한 (SDK는 10ms 프레임 → 30초). 넘치면 오래된 것부터 버린다.
+# Agora는 에이전트 TTS를 실시간보다 빨리 한꺼번에 주기도 한다 (ws6 가짜 전화 실측: 재생 대기열 최대 7.6초) → 답 하나가 통째로 들어갈 만큼 넉넉하게.
+MAX_QUEUE_FRAMES = 3000
 UTTERANCE_GAP_S = 0.3        # 이보다 긴 간격은 발화 사이 침묵으로 보고 지표에서 뺀다
 CONNECT_TIMEOUT_S = 8.0
 LOG_DIR = ROOT / "runtime" / "agora_log"

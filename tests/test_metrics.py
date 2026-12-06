@@ -24,7 +24,7 @@ def full_run(t0):
         {"t": t0 + 60000, "event": "phone_bridge_closed", "in_gap_max_ms": 83, "out_gap_max_ms": 41,
          "seconds_in": 20.5, "dropped_in": 0, "queue_wait_max_ms": 4},
         {"t": t0 + 59900, "event": "phone_stream_end", "frames_in": 2400, "frames_out": 1025, "clears": 1,
-         "first_out_s": 3.4, "opened": True, "secs": 48.0},
+         "first_out_s": 3.4, "opened": True, "secs": 48.0, "backlog_max_s": 7.6},
         {"t": t0 + 60500, "event": "call_status", "status": "completed", "hangup_cause": "normal_clearing"},
     ]
 
@@ -41,6 +41,7 @@ def test_full_run_metrics(tmp_path):
     assert r["bridge_in_gap_max_ms"] == 83 and r["bridge_out_gap_max_ms"] == 41
     assert r["call_end"] == "completed"
     assert r["bridge_queue_wait_max_ms"] == 4
+    assert r["phone_backlog_max_s"] == 7.6
     assert r["phone_first_audio_s"] == 3.4 and r["phone_frames_out"] == 1025 and r["phone_clears"] == 1
 
 
@@ -65,7 +66,7 @@ def test_cli_table_json_and_missing(tmp_path, capsys):
     write(tmp_path / "DEMO-002.jsonl", full_run(T0))
     assert metrics.main(["--dir", str(tmp_path), "DEMO-002"]) == 0
     out = capsys.readouterr().out
-    assert "DEMO-002" in out and "2.3s" in out and "11.0s" in out and "83ms / 41ms" in out and "3.4s" in out and "4ms" in out
+    assert "DEMO-002" in out and "2.3s" in out and "11.0s" in out and "83ms / 41ms" in out and "3.4s" in out and "4ms" in out and "7.6s" in out
     assert metrics.main(["--dir", str(tmp_path), "--json", "--last"]) == 0
     data = json.loads(capsys.readouterr().out)
     assert len(data) == 1 and data[0]["evidence_round_trip_ms"] == 11000
