@@ -80,6 +80,8 @@ async def lifespan(app: FastAPI):
         log.info("agora service ready")
     except ModuleNotFoundError:
         log.info("bridge module not yet available")
+    except RuntimeError as e:  # pytest 중에는 SDK를 띄우지 않는다 (ws2)
+        log.info("agora service not started: %s", e)
     except Exception:
         log.exception("agora service preload failed")
     app.state.http = httpx.AsyncClient(timeout=httpx.Timeout(60.0, connect=5.0))
