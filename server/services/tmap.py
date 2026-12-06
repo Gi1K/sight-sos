@@ -1,4 +1,4 @@
-"""Fetch and parse TMAP pedestrian routes in WGS84 longitude/latitude order."""
+"""TMAP pedestrian routes and reverse geocoding using WGS84 coordinates."""
 
 import asyncio
 import math
@@ -11,7 +11,9 @@ from server.config import settings
 from server.core.models import Facility, GpsFix
 
 PEDESTRIAN_URL = "https://apis.openapi.sk.com/tmap/routes/pedestrian"
+REVERSE_GEOCODING_URL = "https://apis.openapi.sk.com/tmap/geo/reversegeocoding"
 TIMEOUT_S = 5.0
+REVERSE_TIMEOUT_S = 1.5
 
 Coordinate = tuple[float, float]
 
@@ -117,3 +119,35 @@ async def _fetch_route_json(fix: GpsFix, target: Facility) -> dict:
 
 async def route(fix: GpsFix, target: Facility) -> Route:
     return parse_route(await _fetch_route_json(fix, target), target)
+
+
+async def reverse_geocode(fix: GpsFix) -> str | None:
+    """Look up a nearby road address as optional context for the situation card."""
+    if not settings.TMAP_APP_KEY or not (-90 <= fix.lat <= 90 and -180 <= fix.lng <= 180):
+        return None
+
+    try:
+        async with asyncio.timeout(REVERSE_TIMEOUT_S), httpx.AsyncClient(timeout=REVERSE_TIMEOUT_S) as client:
+            response = await client.get(
+                REVERSE_GEOCODING_URL,
+                params={"version": "1", "lat": fix.lat, "lon": fix.lng, "coordType": "WGS84GEO",
+                        "addressType": "A04", "newAddressExtend": "N"},
+                headers={"appKey": settings.TMAP_APP_KEY},
+            )
+            response.raise_for_status()
+            info = response.json().get("addressInfo")
+            if not isinstance(info, dict) or not isinstance(info.get("fullAddress"), str):
+                return None
+
+            address = " ".join(info["fullAddress"].split())
+            if not address:
+                return None
+            building = info.get("buildingName")
+            if isinstance(building, str):
+                building = " ".join(building.split())
+                if building and building not in address:
+                    address = f"{address} {building}"
+            return address
+    except Exception:
+        # Address lookup is optional. Caller cancellation still propagates.
+        return None

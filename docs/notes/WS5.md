@@ -9,7 +9,7 @@
 - [완료] E5 `uv run python scripts/smoke_tmap.py` → 모의 GPS에서 CU 대치메트로칸점까지 직선 12m, TMAP 도보 9m·6초. 출발 위치가 도착 반경 안이므로 HUD 첫 상태는 도착 확인이다. 다음 안내 재현에는 `--other-building`을 사용한다. `--save`의 기본 저장 위치는 `runtime/tmap_smoke.json`이며 경로를 지정할 수 있다.
 - [완료] E6 `TMAP_SEARCH_OPTION=0 uv run python scripts/smoke_tmap.py --other-building --save runtime/ws5_option0.json`과 옵션 4를 실호출. 두 응답이 바이트 단위로 같았다. 도보 408m·310초, 경로점 13개, 안내점 4개. 첫 HUD는 `→ 세븐일레븐 대치으뜸점 / 보행자도로를 따라 56m 이동 / 남은 408m`. 삼성역 옵션 0·4 준비 fixture도 동일하다. 이 두 구간의 결과로 옵션 0을 유지한다.
 - [완료] E7 주최 측 등록 안내에 나온 제니스타워 4층과 외부 테스트 출발 후보인 건물 입구 주변 목록을 아래에 기록했다. TMAP 입구점과 현장 출입문 일치 여부는 실기기 대본 항목으로 남긴다.
-- [검증 완료·연결 대기] E8 [TMAP 공식 역지오코딩 문서](https://tmap-skopenapi.readme.io/reference/reversegeocoding)와 [응답 필드 문서](https://tmap-skopenapi.readme.io/reference/%EC%A7%80%EC%98%A4%EC%BD%94%EB%94%A9-%EC%83%98%ED%94%8C%EC%98%88%EC%A0%9C)에 따라 모의 GPS로 `GET /tmap/geo/reversegeocoding`을 실호출했다. `version=1`, `coordType=WGS84GEO`, `newAddressExtend=N`, `appKey` 헤더로 HTTP 200. `A03`은 `테헤란로88길`과 빈 `buildingIndex`를 반환했고, `A04`는 `서울특별시 강남구 테헤란로88길 10 신안메트로칸`, `buildingIndex=10`, `mappingDistance=29.11`을 반환했다. `A10`의 `fullAddress`에는 행정동·지번·도로명 주소가 함께 들어갔다. 현재 카드 계약의 주소 근거는 시설 주소다. 시설 주소 추정이 없을 때 `A04` 결과를 `부근`으로 보강하는 변경 요청을 남겼다.
+- [완료] E8 승인에 따라 `tmap.reverse_geocode(fix)`를 추가했다. `A04` 도로명·건물명 반환, 전체 요청 제한 1.5초, 오류·빈값에서 `None`. 모의 GPS 실호출은 `서울특별시 강남구 테헤란로88길 10 신안메트로칸`을 반환했다. `uv run pytest -q tests/test_gps_replay.py tests/test_nav.py` 20개 통과. 빈 추정 주소에 `… 부근`을 붙여 카드에 넣는 연결은 lead가 맡는다. [TMAP 공식 역지오코딩 문서](https://tmap-skopenapi.readme.io/reference/reversegeocoding)
 
 ## 행사장 입구에서 본 후보
 
