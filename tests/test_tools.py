@@ -232,8 +232,9 @@ def test_request_call_without_consent_does_not_dial(monkeypatch):
 def test_tool_definitions_shape():
     a = aa.tool_definitions("a")
     b = aa.tool_definitions("b", "DEMO-007")
+    auto = ["cancelAutoCall"] if hasattr(flow, "cancel_auto_call") and getattr(settings, "AUTO_CALL", False) else []
     assert [t["function"]["name"] for t in a] == ["startSOS", "getSituation", "findHelpPlace", "startNavigation",
-                                                  "requestTestCall", "confirmArrival", "getStatus", "answerEvidenceRequest"]
+                                                  "requestTestCall", "confirmArrival", "getStatus", *auto, "answerEvidenceRequest"]
     assert [t["function"]["name"] for t in b] == ["getSituation", "getLatestSituation", "requestEvidence"]
     for t in a + b:
         s = t["server"]
@@ -261,7 +262,7 @@ def test_agent_a_config_endpoint():
     assert "startSOS" in llm["system_messages"][0]["content"]
     assert cfg["tts"]["params"]["voice"] == settings.AGENT_A_TTS_VOICE
     assert cfg["tts"]["params"]["instructions"] == settings.tts_instructions("a")
-    assert len(cfg["tools"]) == 8
+    assert len(cfg["tools"]) == 8 + bool(hasattr(flow, "cancel_auto_call") and getattr(settings, "AUTO_CALL", False))
 
 
 def test_rtc_config(monkeypatch):
@@ -355,3 +356,29 @@ def test_start_agent_b_browser_mode_greets_with_disclaimer(monkeypatch):
     monkeypatch.setattr(settings, "PHONE_MODE", "browser")
     asyncio.run(aa.start_agent_b(_incident(seq=5)))
     assert sent["body"]["properties"]["llm"]["greeting_message"].startswith("안녕하세요. 해커톤 모의 신고입니다. 실제 긴급상황이 아닙니다.")
+
+
+def test_cancel_auto_call_tool(monkeypatch):
+    _incident()
+    names = lambda: [t["function"]["name"] for t in aa.tool_definitions("a")]
+    monkeypatch.delattr(flow, "cancel_auto_call", raising=False)
+    assert "cancelAutoCall" not in names()
+    with client() as c:
+        r = c.post("/tools/a/cancelAutoCall", headers=H, json={"id": "c", "name": "cancelAutoCall", "arguments": {}})
+    assert r.json()["ok"] is False
+
+    async def fake_cancel():
+        return {"ok": True, "say": "알겠어요, 전화는 안 걸게요."}
+
+    monkeypatch.setattr(flow, "cancel_auto_call", fake_cancel, raising=False)
+    monkeypatch.setattr(settings, "AUTO_CALL", 0, raising=False)
+    assert "cancelAutoCall" not in names()
+    monkeypatch.setattr(settings, "AUTO_CALL", 1, raising=False)
+    monkeypatch.setattr(flow, "status_summary", lambda: {"incident": "DEMO-001", "pending_question": "call_consent",
+                                                         "auto_call": {"state": "counting", "seconds_left": 7}})
+    assert "cancelAutoCall" in names()
+    with client() as c:
+        r = c.post("/tools/a/cancelAutoCall", headers=H, json={"id": "c", "name": "cancelAutoCall", "arguments": {}})
+        s = c.get("/tools/a/getStatus", headers=H).json()
+    assert r.json() == {"ok": True, "say": "알겠어요, 전화는 안 걸게요.", "data": {}}
+    assert s["say"].startswith("7초 뒤에 신고 전화를 걸어요")

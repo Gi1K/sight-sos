@@ -81,8 +81,8 @@ ASR_WORDS = {
           "en": "convenience store, safe house, Teheran-ro, Daechi-dong, injured, location, police, building number, sign"},
 }
 ASR_HINT_B = {"ko": "편의점, 경찰", "en": "convenience store, police"}
-GREETING_A = {"ko": "안녕하세요, 곁에 있을게요. 무슨 일 있으면 바로 말해 주세요.",
-              "en": "Hi, I'm right here with you. Tell me if anything happens."}
+GREETING_A = {"ko": "곁에 있을게요. 무슨 일 있으면 말해 주세요.",  # 짧게: 인사가 끝나야 첫 말을 듣는다
+              "en": "I'm right here. Tell me if anything happens."}
 # 모의 신고 고지 (§1). PSTN은 /phone/voiceml <Say>가 말하고, browser 모드는 B의 인사말로 강제한다
 # PSTN 경로(ws6 phone_call.OPENING)와 같은 문장. 고지문을 그대로 포함한다
 DISCLAIMER = {"ko": "안녕하세요. 해커톤 모의 신고입니다. 실제 긴급상황이 아닙니다. 궁금한 거 물어보시면 확인된 것만 말씀드릴게요.",
@@ -161,6 +161,7 @@ TOOLS_A: list[tuple[str, str, dict]] = [
          "gotHelp": {"type": "string", "enum": ["yes", "no", "unknown"], "description": "Whether they got help; unknown if not said."}})),
     ("getStatus", "Capture, call and navigation status, next instruction, and pending_question "
                   "(check it when the wearer gives a short yes/no you have no context for).", _p()),
+    ("cancelAutoCall", "Cancel the automatic report call countdown when the wearer says cancel / don't call / I'm okay.", _p()),
     ("answerEvidenceRequest", "Pass the wearer's yes/no to the phone side's request for one more photo (pending_question=evidence_consent).",
      _p({"consent": {"type": "boolean"}})),
 ]
@@ -175,6 +176,10 @@ TOOLS_B: list[tuple[str, str, dict]] = [
 def tool_definitions(role: Literal["a", "b"], incident_id: str | None = None) -> list[dict]:
     base = settings.PUBLIC_BASE_URL.rstrip("/")
     specs = TOOLS_A if role == "a" else TOOLS_B
+    if role == "a":
+        from server.core import flow  # 자동 신고(lead)가 들어오기 전에는 도구를 노출하지 않는다
+        if not (hasattr(flow, "cancel_auto_call") and getattr(settings, "AUTO_CALL", False)):  # AUTO_CALL=0이면 8개 그대로
+            specs = [s for s in specs if s[0] != "cancelAutoCall"]
     out = []
     for name, desc, params in specs:
         url = f"{base}/tools/{role}/{name}"

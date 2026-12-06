@@ -201,7 +201,7 @@ def _b_data(view: dict) -> dict:
 
 
 # ───────────── 에이전트 A ─────────────
-A_NAMES = {"startSOS", "getSituation", "findHelpPlace", "startNavigation", "requestTestCall", "confirmArrival",
+A_NAMES = {"cancelAutoCall", "startSOS", "getSituation", "findHelpPlace", "startNavigation", "requestTestCall", "confirmArrival",
            "getStatus", "answerEvidenceRequest"}
 B_NAMES = {"getSituation", "getLatestSituation", "requestEvidence"}
 
@@ -221,7 +221,13 @@ async def _a_tool(name: str, args: dict) -> dict:
         s = flow.status_summary()
         if not s.get("incident"):
             return _out(True, _t("아직 SOS가 시작되지 않았어요.", "SOS hasn't started yet."), s)
-        if s.get("pending_question") == "evidence_consent":
+        ac = s.get("auto_call") if isinstance(s.get("auto_call"), dict) else {}
+        left = s.get("auto_call_remaining_s") or (ac.get("seconds_left") if ac.get("state") == "counting" else None)
+        if left:
+            n = round(left)
+            say = _t(f"{n}초 뒤에 신고 전화를 걸어요. 원하지 않으면 취소라고 말해 주세요.",
+                     f"I'll place the report call in {n} seconds. Say cancel if you don't want it.")
+        elif s.get("pending_question") == "evidence_consent":
             say = _t("전화 상대가 사진을 한 장 더 부탁했어요. 찍어도 될지 답을 기다리고 있어요.",
                      "The person on the phone asked for one more photo. I'm waiting for your yes or no.")
         elif s.get("next_instruction"):
@@ -288,6 +294,12 @@ async def _a_tool(name: str, args: dict) -> dict:
         say = (_t("도착했군요. 안에 계신 분께 도움을 요청하세요.", "You made it. Ask the people inside for help.")
                if arrived else _t("알겠어요. 계속 같이 갈게요.", "Okay. I'll keep going with you."))
         return _out(True, say, {"arrived": arrived, "got_help": got_help, "nav": inc.nav.status})
+    if name == "cancelAutoCall":
+        fn = getattr(flow, "cancel_auto_call", None)
+        if fn is None:
+            return _out(False, _t("지금은 자동으로 거는 전화가 없어요.", "There's no automatic call right now."))
+        res = await fn()
+        return _out(bool(res.get("ok")), res.get("say", ""), {k: v for k, v in res.items() if k not in ("ok", "say")})
     if name == "answerEvidenceRequest":
         res = await flow.answer_evidence_request(_bool(args.get("consent")) is True)
         return _out(bool(res.get("ok")), res.get("say", ""), {k: v for k, v in res.items() if k not in ("ok", "say")})

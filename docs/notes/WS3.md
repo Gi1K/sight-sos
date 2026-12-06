@@ -57,6 +57,14 @@ TTS 질문 6개를 μ-law 8kHz 왕복(전화 음질) + 앞뒤 잡음, 맨 앞에
 - 힌트 "편의점, 경찰"(B만): **6/6 정확**, 잡음 구간 누출 없음
 → A 힌트 없음, B "편의점, 경찰". 누출돼도 B 대화에선 무해. 실통화 재확인은 사람 지시 때.
 
+## 자동 신고 카운트다운 (13:5x, lead 계약)
+- A 도구 `cancelAutoCall`(인자 없음) → `flow.cancel_auto_call()`. **`AUTO_CALL=1`이고 flow에 함수가 있을 때만 노출** (0이면 기존 8개 그대로).
+- `getStatus` say: `auto_call.state=counting`이면 "N초 뒤에 신고 전화를 걸어요. 원하지 않으면 취소라고 말해 주세요."
+- A 프롬프트: announce 뒤 "취소/하지 마/괜찮아" → cancelAutoCall, "지금 걸어/빨리" → requestTestCall(true), 짧은 "응/아니" → getStatus 후 분기. 시험 10/10 맞는 도구, 응답 0.6–1.0초.
+- A 인사말 짧게: "곁에 있을게요. 무슨 일 있으면 말해 주세요."
+- prompt_eval 40/40. 지연은 같은 시각 구·신 프롬프트 동시 실행 p50 1115 vs 1117ms (중간에 한 번 2.9초는 API 일시 지연).
+- B 3건(ASR 단어 목록·맺음말·쉼표)은 63fab85·bb39635 그대로 유지, 이후 B 프롬프트 변경 없음.
+
 ## 남은 것 (서버 재시작 후 실서버로)
 - [ ] 공유 서버 빈 창에서 `smoke_agora_b.py` 재실행 → 역질의 끝까지 (requestEvidence → 동의 → 주소판 사진 → "확인됐어요?"에 새 사진 답)
 - [ ] fake_glasses `--mic` "누가 따라오는 것 같아. 도와줘" → 로그 `tool a/startSOS args={"userStatement": "…"}` 한국어 확인
