@@ -69,10 +69,16 @@ class Scenario:
         return result["data"]
 
     async def check_card(self, visual_id):
+        card = (await self.incident())["card"]
+        visual = card.get("visual") or {}
+        require(card["incident_id"] == self.incident_id and visual.get("request_id") == visual_id,
+                "서버 카드가 이번 인시던트의 업로드와 다릅니다.")
         data = await self.tool("b", "getSituation")
-        card = data["card"]
-        require(card["incident_id"] == self.incident_id and (card.get("visual") or {}).get("request_id") == visual_id,
-                "B가 읽은 카드의 인시던트 또는 관측 ID가 다릅니다.")
+        # B 도구는 §8에 따라 관측값만 구획 안에 노출한다. 요청 ID와 버전은 /api/state에 있다.
+        photo = (data.get("observed") or {}).get("photo")
+        require(isinstance(photo, dict), "B 도구 응답에 사진 관측이 없습니다.")
+        require(all(photo.get(key) == visual.get(key) for key in ("texts", "purpose", "source", "readable")),
+                "B가 받은 OCR·촬영 목적·출처·판독 여부가 현재 카드와 다릅니다.")
         return card
 
     async def exercise(self, glasses, call):

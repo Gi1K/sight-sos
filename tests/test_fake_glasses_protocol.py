@@ -120,7 +120,8 @@ class Rig:
             self.a, self.b = facility("가", .0006), facility("나", -.0002)
             await self.ws.send_json({"type": "capture", "request_id": "first", "purpose": "initial"})
         elif name == "getSituation":
-            data = {"card": self.inc.card.model_dump()}
+            photo = self.inc.card.visual.model_dump(include={"texts", "readable", "purpose", "source"})
+            data = {"observed": {"photo": photo}}
         elif name == "requestEvidence":
             assert body["kind"] == "building_number"
             self.inc.evidence.append(EvidenceRequest(request_id="question", kind=body["kind"],
