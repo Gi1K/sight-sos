@@ -41,3 +41,33 @@ npm --prefix glasses run example:server
 **예비 작업** — A7은 실기기 WHIP 실패 시 시작한다. A9 지도 오버레이에는 경로 좌표열과 MVT 타일 주소가 필요하다. 현 계약은 안경에 HUD 문구를 전송한다. A8 설치·동기화 절차는 이 문서 앞부분에 있다.
 
 **인계** — 레시피 서버는 포트 `8787`에서 실행 중이다. 마지막 확인 시 공용 `/ws/glasses`와 `/api/agent-a-config` 라우터, L5 동의 후 촬영 흐름은 통합 대기였다. Herdr로 lead에 완료 범위와 세븐일레븐 오독 사례를 전달하고 다음 공용 작업 배정을 요청했다.
+
+## I5 · WS5 경로 프레임과 실제 안경 HUD
+
+WS5가 저장한 TMAP 보행자 응답 `runtime/ws5_option0.json`을 `tmap.parse_route`로 읽고 출발점, 같은 지점에서 GPS 정확도 80m, 목적지 좌표를 차례로 `nav.progress`에 넣었다. 각 `nav.hud_lines` 결과를 실제 통화 페이지에 전달해 Ink 0.21.1의 480×352 녹색 화면으로 렌더링했다. 아래 그림은 왼쪽부터 보행, 일시정지, 도착 확인 화면이다. [세 화면 원본](../../glasses/tests/hud-shots/i5.png)
+
+| 상태 | 첫 줄 | 둘째 줄 | 셋째 줄 |
+|---|---|---|---|
+| 도보 안내 · nav | → 세븐일레븐 대치으뜸점 | 보행자도로를 따라 56m 이동 | 남은 408m |
+| 위치 오차 80m · warn | 세븐일레븐 대치으뜸점 | 위치 정확도 낮음 | 안내를 잠시 멈출게요 |
+| 도착 확인 · nav | 세븐일레븐 대치으뜸점 | 도착했나요? | 도움을 받았나요? |
+
+- 보행 프레임은 공백을 포함해 **13·16·7자**다. 미리보기에서 첫 줄의 화살표, 둘째 줄 마지막 “이동”, 셋째 줄 “남은 408m”가 모두 보였다. 일시정지 화면에는 경고 기호와 점선이 생기고 이전 보행 지시가 사라졌다. 도착 화면은 착용자에게 두 가지를 묻는다.
+- **기기 대본 §4에 이어 확인할 항목** — 같은 408m 경로를 켜고 안경 렌즈에서 `→`와 16번째 글자 `동`을 읽는다. 창가에서 셋째 줄이 보이는지 확인한다. GPS 오차 50m 초과 시 이전 방향 대신 일시정지가 표시되는지, 목적지 20m 안에서 도착 확인 문장이 나오는지 확인한다.
+- 재현은 `uv run python glasses/tests/i5/preview.py runtime/ws5_option0.json /tmp/ws1-i5`로 프레임을 만들고 `INK_WEB_DIST=<Ink 0.21.1 경로> INK_HUD_FRAME=/tmp/ws1-i5/walk.json INK_HUD_SCREENSHOT=/tmp/ws1-i5/walk.png npm --prefix glasses run test:ink`를 실행한다. 다른 두 상태는 `pause.json`, `arrival.json`이다.
+
+## A9 · 저장된 TMAP 경로를 지도에 그린 결과
+
+**TMAP 자체의 공개 MVT 직접 주소는 미확인.** TMAP 개발자 가이드는 Vector Map SDK와 REST API를 제공한다. Rokid의 지도 컴포넌트는 `{z}/{x}/{y}` 타일과 GPX 오버레이를 지원한다. [TMAP 개발자 가이드](https://tmapapi.tmapmobility.com/) · [Rokid 지도 문서](https://open.rokid.com/aiui/components/location-components/map?lang=en-US&version=0.20.0)
+
+**대체 배경지도 주소는 OpenFreeMap 공식 배포 자료에서 확인했다.** 공식 가이드의 Liberty 스타일 → 벡터 소스 → TileJSON의 `tiles[0]` 순으로 찾았다. 점검 당시 템플릿은 `https://tiles.openfreemap.org/planet/20261122_124456_pt/{z}/{x}/{y}.pbf`였고, 강남구 타일의 HTTP 200과 `application/vnd.mapbox-vector-tile` 응답을 확인했다. 재현 도구는 실행할 때 TileJSON에서 현재 버전을 읽는다. [공식 시작 가이드](https://openfreemap.org/quick_start/) · [스타일](https://tiles.openfreemap.org/styles/liberty) · [벡터 TileJSON](https://tiles.openfreemap.org/planet)
+
+실제 TMAP 408m 경로의 13개 점을 GPX 트랙으로 변환했다. `aix check /tmp/ws1-i5/map` 진단 0건, `aix preview /tmp/ws1-i5/map`에서 네 개 타일 HTTP 200과 검정·녹색 지도 위 밝은 경로선·양 끝점을 확인했다. 화면 하단에 “TMAP 경로 재생”과 배경지도 출처를 표시했다. 라이브 경로 좌표 전달은 lead가 G1–G4 우선으로 보류해, 이 화면은 저장 경로 재생용 시험 프로젝트에만 들어간다. [경로 화면 원본](../../glasses/tests/hud-shots/route.png) · [lead 결정](../CHANGE_REQUESTS.md)
+
+## 공용 :8000 · WS2 실라우터 인계
+
+WS2 커밋 `2ef4440` 이후 공용 `127.0.0.1:8000`에서 `uv run python glasses/scripts/sight_sos.py control-smoke`를 실행했다. Mac Node에서 **배포 앱의 `createSightSos`와 `createControlChannel`**을 로드해 기본 WebSocket·HTTP를 사용했다. 실제 안경 카메라에 해당하는 호스트 API는 Mac에 없다.
+
+- 초기 접속에서는 다른 레인이 판독을 마친 인시던트가 있어 새 SOS 전송을 보류했다. 이후 새 상태에서 `DEMO-001` / `0ac72f67`로 제어 경로를 먼저 확인했다.
+- **lead 지정 슬롯 `DEMO-002`** — 제어 채널에서 `hello_ack`를 받은 뒤 키 SOS를 한 번 보냈다. 실제 `capture(purpose=initial, request_id=97ffa0dd)`를 받았고, 같은 요청 ID가 서버 인시던트에 기록됐다. HUD는 “SIGHT SOS / 대기 중” → “SOS 시작 / 사진·위치 확인 중” → “사진 못 받음 / 위치로 계속” 순서였다. 마지막 경고는 서버의 `/api/state.hud`와 일치했다.
+- 기기 카메라가 없어 앱이 `capture_done(ok=false)`를 반환하고 서버가 `capture_status=failed`를 기록했다. 이번 스모크의 통과 범위는 제어·촬영 명령·실패 응답·HUD다. 연결을 닫은 뒤 `glasses_connected=false`를 확인하고, WS7과 lead에 차례를 넘겼다.

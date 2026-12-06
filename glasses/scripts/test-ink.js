@@ -35,6 +35,13 @@ async function collect(directory, prefix = '') {
 }
 await collect(path.join(root, 'examples/agent'));
 // Render a server HUD in the reference-sized view without connecting to a real incident.
+const navFrame = process.env.INK_HUD_FRAME
+  ? JSON.parse(await readFile(process.env.INK_HUD_FRAME, 'utf8'))
+  : {
+      type: 'hud',
+      level: 'nav',
+      lines: ['→ 세븐일레븐 대치으뜸점', '보행자도로를 따라 56m 이동', '남은 408m'],
+    };
 const navPreview = {
   'configuration.js':
     "export default { backendURL: 'http://127.0.0.1:8000', glassesToken: 'preview', authorization: () => '' };",
@@ -43,7 +50,7 @@ const navPreview = {
     export function createControlChannel({onState, onMessage}) {
       return { start() {
         onState('open');
-        onMessage({type:'hud', level:'nav', lines:['50m 후 우회전','삼성로 방향','남은 408m · 통화 중']});
+        onMessage(${JSON.stringify(navFrame)});
       }, stop() {} };
     }`,
 };
@@ -90,7 +97,7 @@ import { createInkView } from '/ink/index.js';
 try {
 const files = await (await fetch('/bundle')).json();
 const views = [];
-for (const [id,width,height,themeName] of [['color',448,170,'yodaos-sprite-color'],['green',448,170,'yodaos-sprite-greenonly'],['large',480,352,'yodaos-sprite-color']]) {
+for (const [id,width,height,themeName] of [['color',448,170,'yodaos-sprite-color'],['green',448,170,'yodaos-sprite-greenonly'],['large',480,352,'yodaos-sprite-greenonly']]) {
   const view = await createInkView({ canvas: document.getElementById(id), width, height, themeName,
     scriptExecution: { timeoutMs: 10000 } });
   const bundle = id === 'green' ? {...files, 'lib/agora-aiui/voice.js': ${JSON.stringify(localCallTransport)}} :
@@ -244,6 +251,18 @@ try {
       2,
     ),
   );
+  if (process.env.INK_HUD_SCREENSHOT) {
+    const capture = await call('Runtime.evaluate', {
+      expression: "document.getElementById('large').getBoundingClientRect().toJSON()",
+      returnByValue: true,
+    });
+    const { x, y, width, height } = capture.result.value;
+    const shot = await call('Page.captureScreenshot', {
+      format: 'png',
+      clip: { x, y, width, height, scale: 1 },
+    });
+    await writeFile(process.env.INK_HUD_SCREENSHOT, Buffer.from(shot.data, 'base64'));
+  }
   if (process.env.INK_TEST_SCREENSHOT) {
     await delay(300);
     const screenshot = await call('Page.captureScreenshot', { format: 'png' });

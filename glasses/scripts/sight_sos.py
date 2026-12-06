@@ -23,6 +23,9 @@ if sys.argv[1] == "server":
         "GLASSES_AUDIO": settings.GLASSES_AUDIO,
     }
     os.execvpe("node", ["node", "--env-file-if-exists=examples/server/.env", "examples/server/main.js"], environment)
+elif sys.argv[1] == "control-smoke":
+    os.chdir(ROOT / "glasses")
+    os.execvpe("node", ["node", "tests/live-control.mjs"], {**os.environ, "GLASSES_TOKEN": settings.GLASSES_TOKEN})
 elif sys.argv[1] == "pack":
     target = Path(sys.argv[2])
     config = {
@@ -36,4 +39,4 @@ elif sys.argv[1] == "pack":
     target.write_text("const config = " + json.dumps(config) + ";\n"
                       "export default { ...config, authorization: () => 'Bearer ' + config.glassesToken };\n")
 else:
-    raise SystemExit("Expected server or pack.")
+    raise SystemExit("Expected server, pack, or control-smoke.")
