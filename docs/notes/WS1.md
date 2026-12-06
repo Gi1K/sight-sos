@@ -15,6 +15,8 @@
 - **검증**은 `npm --prefix glasses run check` 테스트 171개, 타입·포맷 통과. `aix check glasses/examples/agent` 오류 0개, 기존 마이크 정적 분석 경고 1개. 격리된 `aix preview`에서 배경 타일 4개의 HTTP 200을 먼저 확인했고, 최종 앱 화면에서도 경로 API와 실제로 그리는 MVT 타일 2개가 HTTP 200이었다. 도보 → 일시정지 → 도착 확인 → 도보 전환을 확인했다. 통화와 촬영 시험은 공용 서버에 보내지 않았다.
 - **빌드**는 480,137바이트, SHA-256 `39d669299e063bc8c8cec395b0376bafd8036a5195fb6f1d8cecef748624f327`. 미니맵은 `5fb1f3b`, 카운트다운은 `17ceaa9`, 촬영·GPS는 `55f30b8`·`a623fb9`다.
 
+**13:54 실안경 첫 업로드** — 요청 `71f2c46a`. 13:54:47에 실안경 Ink 0.21.0-rc의 `POST /api/photo`가 HTTP 200을 받았고, 같은 ID로 `capture` → `photo` (`rokid_camera`) → `card`가 기록됐다. WS4에 요청 ID를 전달했다. 이 기록에서 설치 빌드와 비활성 화면 복귀에 따른 재시도 여부는 확인되지 않았다.
+
 ## 기기를 받기 전
 
 저장소 루트에서 실행한다. FastAPI와 ngrok은 lead가 관리한다. Node 22 이상과 Chrome이 필요하다. Chrome은 레시피의 RTM 자막·사진 중계에 쓰인다.
