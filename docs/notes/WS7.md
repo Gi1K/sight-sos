@@ -42,3 +42,17 @@
 - WS1의 DEMO-002 스모크 종료 신호 뒤 `glasses_connected=false`, 통화 상태 none을 확인했다. `POST /api/reset` HTTP 200으로 DEMO-002 종료·next_seq=3 확인. 다음 무발신 실행은 WS 연결·GPS 통과 후 아직 미탑재된 `/tools/a/startSOS`에서 HTTP 404. 런북에 같은 인증 헤더를 사용하는 초기화 명령과 회차별 로그 순번을 반영했다.
 - WS3 도구 부착 후 실제 `getSituation`은 §8에 맞춰 `data.observed.photo`에 OCR·촬영 목적·출처·판독 여부를 제공했다. WS7 E2E가 이를 실제 카드와 대조하도록 수정했다. 사진 ID와 버전은 같은 인시던트의 `/api/state`에서 확인한다. 로컬 회귀 9개 통과.
 - 12:16 무발신 실서버 재시도(DEMO-002, 시작 epoch ms 1796526982147). CU 첫 관측 `e9a3bafc`로 v2 → B 건물번호 요청 → A 동의 → 주소판 추가 관측 `ae19b22e`로 v3·answered → B 재조회 PASS. 다음 단계에서 유효 시설 ID `f_be5ce8e4`의 밑줄을 도구 라우터가 지워 목적지 지정 실패. 원인과 재현값을 WS3·lead에 전달했다.
+
+## 전체 라우터 탑재 후 무발신 E2E
+
+WS3 시설 ID 수정 `cc6b0c8` 및 WS6 전화 라우터가 탑재된 루프백 `:8000`에서 `scripts/e2e_fake.py` 시나리오를 세 번 실행했다. 회차 사이에 인증된 `POST /api/reset`을 호출했다. 마지막 사전 초기화 응답은 `closed=DEMO-002, next_seq=3`이었다.
+
+| 인시던트 | 첫 카드 → 주소판 카드 | 전체 WS 세션 | 결과 |
+|---|---|---:|---|
+| DEMO-001 | v2 → v3 | 4.94초 | PASS |
+| DEMO-002 | v2 → v3 | 5.29초 | PASS |
+| DEMO-003 | v2 → v3 | 4.93초 | PASS |
+
+- 세 회차 모두 CU 관측을 B 도구가 읽고, B의 건물번호 질문에 A 동의 → 새 주소판 촬영 → B가 같은 OCR을 읽는 것까지 확인했다. 첫 목적지 세븐일레븐 대치으뜸점에서 CU 대치메트로칸점으로 변경한 뒤 카드·HUD 교체, 가상 보행, `arrived_pending_confirm` → 착용자 직접 확인 `confirmed`를 통과했다.
+- 마지막 스냅샷은 `call.status=none`, 안경 제어 연결 종료, HUD `["CU 대치메트로칸점","도착을 확인했어요",""]`, `ts=1796527093346`. 실전화·두 음성 에이전트의 동시 발화는 이번 무발신 게이트의 검증 범위 밖이다.
+- 각 회차의 E2E 출력과 SOS부터 도착 확인까지의 인시던트 로그 47줄을 로컬 `runtime/ws7-no-call-1217/DEMO-00{1,2,3}.{txt,jsonl}`에 보관했다.
