@@ -46,11 +46,33 @@ def _coordinate(value: list[float]) -> Coordinate:
     return lng, lat
 
 
-def parse_route(payload: dict, target: Facility) -> Route:
-    """Read the ordered Point/LineString features in a TMAP FeatureCollection."""
+def parse_route_points(payload: dict) -> tuple[Coordinate, ...]:
+    """Read continuous path vertices from a TMAP pedestrian response."""
     try:
         if payload["type"] != "FeatureCollection":
             raise ValueError("FeatureCollection이 아닙니다")
+        points = []
+        for feature in payload["features"]:
+            geometry = feature["geometry"]
+            if geometry["type"] != "LineString":
+                continue
+            line = [_coordinate(value) for value in geometry["coordinates"]]
+            if len(line) < 2 or (points and points[-1] != line[0]):
+                raise ValueError("도보 경로 선분이 이어지지 않습니다")
+            for coordinate in line:
+                if not points or coordinate != points[-1]:
+                    points.append(coordinate)
+        if len(points) < 2:
+            raise ValueError("도보 경로 선분이 없습니다")
+    except (IndexError, KeyError, OverflowError, TypeError, ValueError):
+        raise RouteUnavailable("TMAP 도보 경로 응답을 읽을 수 없어요.") from None
+    return tuple(points)
+
+
+def parse_route(payload: dict, target: Facility) -> Route:
+    """Read the ordered Point/LineString features in a TMAP FeatureCollection."""
+    points = parse_route_points(payload)
+    try:
         features = payload["features"]
         start = features[0]["properties"]
         distance = float(start["totalDistance"])
@@ -58,31 +80,21 @@ def parse_route(payload: dict, target: Facility) -> Route:
         if not all(math.isfinite(value) and value >= 0 for value in (distance, duration)):
             raise ValueError("거리 또는 시간이 잘못되었습니다")
 
-        points = []
         steps = []
         for feature in features:
             geometry = feature["geometry"]
-            props = feature["properties"]
-            if geometry["type"] == "LineString":
-                line = [_coordinate(value) for value in geometry["coordinates"]]
-                if len(line) < 2 or (points and points[-1] != line[0]):
-                    raise ValueError("도보 경로 선분이 이어지지 않습니다")
-                for coordinate in line:
-                    if not points or coordinate != points[-1]:
-                        points.append(coordinate)
-            elif geometry["type"] == "Point":
+            if geometry["type"] == "Point":
+                props = feature["properties"]
                 steps.append(RouteStep(
                     point=_coordinate(geometry["coordinates"]),
                     description=" ".join((props.get("description") or "").split()),
                     turn_type=props.get("turnType"),
                     point_type=props.get("pointType"),
                 ))
-        if len(points) < 2:
-            raise ValueError("도보 경로 선분이 없습니다")
     except (AttributeError, IndexError, KeyError, OverflowError, TypeError, ValueError):
         raise RouteUnavailable("TMAP 도보 경로 응답을 읽을 수 없어요.") from None
 
-    return Route(target, tuple(points), tuple(steps), distance, duration)
+    return Route(target, points, tuple(steps), distance, duration)
 
 
 async def _fetch_route_json(fix: GpsFix, target: Facility) -> dict:

@@ -32,6 +32,27 @@
 - [완료] `uv run pytest -q tests/test_nav_flow.py tests/test_nav.py tests/test_facilities.py` 21개, `uv run pytest -q` 75개 통과. 테스트용 도구·웹소켓 라우터와 `scripts/fake_glasses.py`로 CU 도착 대기 → 다른 건물 목적지 교체 → GPS 갱신 → 대치으뜸점 도착 대기 → 착용자 확인을 검증했다.
 - [통과] I5 기기 없는 경로. `WS5_LIVE_TMAP=1 uv run pytest -q tests/test_nav_flow.py -k fake_glasses` 1개 통과. 같은 가짜 안경이 실호출로 받은 TMAP 경로점을 WebSocket으로 재생했다. CU 도보 9m·6초 도착 대기에서 대치으뜸점 도보 408m·310초로 전환했고, 진행 중 우회전·좌회전 안내가 바뀌었다. 새 목적지에서 GPS 도착 대기 후 `arrived=true, gotHelp=false` 응답을 기록했다. 최초 실호출 기록은 `runtime/ws5-i5-120305/DEMO-001.jsonl`이다.
 - [통과] `node --test glasses/tests/sightsos.test.js glasses/tests/sight-sos-session.test.js` 15개 통과. I5 실호출 검증의 도구·웹소켓 라우터는 테스트 대역을 사용했고, `announce` 문장은 서버 로그로 확인했다. 공용 서버의 WS2·WS3 라우터, 실제 Agora A 음성, 안경 HUD 가독성과 야외 GPS는 통합 시 현장에서 확인한다.
+- [완료] WS7 HUD 미러 `a3a7380`. `curl -fsS http://localhost:8000/api/state`에서 호출 전 `hud: null`, 실제 호출 후 `{lines, level, ts}`를 확인했다. WebSocket과 API의 문구가 동일하며 `ts`는 epoch ms다.
+- [통과] GPS 재생기를 격리 서버의 실제 `/ws/glasses`에 연결했다. 메트로칸 CU 입구에서 대치으뜸점까지 실 TMAP 417m 경로의 GPS 4프레임으로 착용자 도착 확인까지 통과했다. 직선 경로 대역에서는 60m 옆으로 연속 이탈하는 프레임 두 개에서 재조회가 1회 발생했다. 기록은 `runtime/ws5-replay-ws-120904/DEMO-001.jsonl`에 있다.
+- [확인] `uv run pytest -q tests/test_gps_replay.py tests/test_nav.py tests/test_nav_flow.py tests/test_hud_mirror.py` 31개 통과. 전체 테스트에서는 당시 110개 통과 후 네이티브 SDK 로그 종료에서 exit 134가 발생했다. `uv run pytest -q tests/test_skeleton.py tests/test_diag.py`로도 15개 통과 후 `spdlog`의 닫힌 로그 파일 오류를 재현했다.
 - 안경 대여 시 대본 §4에서 제니스타워 지상 입구 기준 대치으뜸점 도보 안내를 켠다. 목적지·다음 안내·남은 거리 세 줄을 읽을 수 있는지, 안전한 보행 구간을 이동할 때 안내와 거리가 바뀌는지 본다. GPS 오차가 50m를 넘으면 방향 안내가 멈추는지 확인한다.
-- 모의 GPS 테헤란로88길 10으로 전환했다면 첫 목적지에서 도착 확인이 바로 뜬다. “다른 데 알려줘”로 대치으뜸점을 선택해 HUD와 카드 목적지가 교체되는지 본다. 현재 모의 GPS가 고정된 동안에는 보행 진척 확인에 별도의 GPS 재생 입력이 필요하다.
+- 모의 GPS 테헤란로88길 10에서는 첫 목적지의 도착 확인이 바로 뜬다. “다른 데 알려줘”로 대치으뜸점을 선택해 HUD와 카드 목적지가 교체되는지 본다.
 - 도착 20m 확인과 두 메트로칸 점포의 실제 출입문 구분은 외부 테스트에서 기록한다. 지상에서 GPS 정확도를 먼저 확인한다.
+
+### 안경 대여 전 가상 보행
+
+1. 시험 서버의 `GPS_MODE=live`, `NAV_MODE=tmap`을 확인한다. `/demo?input=training`에서 모의 GPS임을 표시한다. 가짜 안경으로 SOS를 시작하고 대치으뜸점(`f_be5ce8e4`) 안내를 켠 다음 연결을 닫는다. 제어 WebSocket은 안경 또는 재생기 한 대가 사용한다.
+2. CU 대치메트로칸점(`f_dd1b6590`)에서 출발하는 TMAP 경로를 받아 GPS로 재생한다. 아래 명령은 발표용 20m/s로 재생한다. `--speed` 생략 시 1.4m/s다.
+
+   ```bash
+   uv run python scripts/gps_replay.py --from f_dd1b6590 --to f_be5ce8e4 --save runtime/ws5_walk.json --speed 20
+   ```
+
+3. HUD 다음 안내와 남은 거리가 바뀌는지 본다. 도착 20m 이내에서는 도착 확인을 물어보고, 착용자 응답 뒤에 `confirmed`가 되는지 확인한다. 같은 경로를 다시 시험할 때는 출발점에서 길안내를 새로 시작하고 같은 JSON을 사용한다. 아래 두 명령은 각각 낮은 정확도와 연속 이탈을 재현한다.
+
+   ```bash
+   uv run python scripts/gps_replay.py --save runtime/ws5_walk.json --speed 20 --accuracy 80
+   uv run python scripts/gps_replay.py --save runtime/ws5_walk.json --speed 20 --jitter 60
+   ```
+
+   `--save` 파일이 있으면 TMAP을 조회하지 않고 저장된 좌표를 재생한다. `--jitter 60`은 진행 방향 기준 좌우 60m 오차를 각각 3프레임씩 유지한다. 첫 점과 끝점은 원래 좌표다. 실제 선분에서 40m 이상 벗어난 GPS 두 개가 연속으로 들어오면 `navigation_route_requested`에 `reroute=true`가 남는다.
