@@ -14,7 +14,7 @@ from pydantic import BaseModel
 
 from server.config import settings
 from server.core.models import OcrText, VisualObservation
-from server.services.card import BRAND_ALIASES, sanitize
+from server.services.card import BRAND_ALIASES, BUILDING_NUMBER, address_number_in_text, building_number_address, sanitize
 
 log = logging.getLogger("sightsos.vlm")
 RESPONSES_URL = "https://api.openai.com/v1/responses"
@@ -27,9 +27,10 @@ PROMPT = (
     "summary는 짧게. 읽힐 표지가 없으면 readable=false, summary='판독 불가'."
 )
 EVIDENCE_PROMPT = (
-    " 건물번호가 분명히 보이면 building_number에 보이는 번호만 적고 texts에도 그 번호를 독립 항목으로 적어라. "
-    "건물번호가 가려지거나 안 보이면 building_number는 null이다. 도로명의 숫자, 전화번호와 다른 숫자는 "
-    "건물번호가 아니다. 읽히는 도로명과 그 밖의 간판 글자는 그대로 적어라."
+    " 파란색·갈색 등 도로명 주소판 한 장에 도로명(번길·대로·로·길)과 건물번호가 둘 다 읽힐 때만 "
+    "building_number에 번호를 넣고, 같은 판의 도로명과 번호를 '도로명 번호' 형태로 texts 한 항목에 함께 적어라. "
+    "서로 다른 표지의 글자는 합치지 마라. 빨간 원 속도제한, 버스 노선, 전화번호, 층수는 건물번호가 아니다. "
+    "숫자만 보이거나 주소판인지 확실하지 않으면 building_number는 null이고, 그 밖의 글자는 보이는 그대로 적어라."
 )
 SCHEMA = {
     "type": "object",
@@ -57,7 +58,6 @@ EVIDENCE_SCHEMA = {
     "required": [*SCHEMA["required"], "building_number"],
     "properties": {**SCHEMA["properties"], "building_number": {"type": ["string", "null"]}},
 }
-_STANDALONE_NUMBER = re.compile(r"[0-9]{1,5}(?:-[0-9]{1,5})?")
 _BRANDS = {
     re.sub(r"[ -]+", "", alias).casefold() for aliases in BRAND_ALIASES for alias in aliases
 }
@@ -81,16 +81,14 @@ def _data_url(path: Path) -> str:
 
 
 def _place_building_number(texts: list[OcrText], number: str | None) -> list[OcrText]:
-    # A free-standing number can be part of another sign. Only promote a number
-    # explicitly identified by the model and present in its visible OCR text.
-    details = [item for item in texts if not _STANDALONE_NUMBER.fullmatch(item.text)]
-    if number is None or not _STANDALONE_NUMBER.fullmatch(number):
+    details = [item for item in texts if not BUILDING_NUMBER.fullmatch(item.text)]
+    if number is None:
         return details
-    token = re.compile(rf"(?:^|(?:로|길) +){re.escape(number)}$")
-    for item in texts:
-        if item.confidence != "low" and token.search(item.text):
-            return [OcrText(text=number, confidence=item.confidence), *details][:5]
-    return details
+    address = building_number_address(number, texts)
+    if address is None:
+        return [item for item in details if address_number_in_text(item.text) != number]
+    others = [item for item in details if item is not address]
+    return [OcrText(text=number, confidence=address.confidence), address, *others][:5]
 
 
 def _parse_result(output: str, purpose: str = "initial") -> _OcrResult:

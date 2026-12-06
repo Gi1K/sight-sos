@@ -9,7 +9,7 @@
       "confidence": "high"
     },
     {
-      "text": "테헤란로88길",
+      "text": "테헤란로88길 10",
       "confidence": "high"
     },
     {
@@ -17,8 +17,8 @@
       "confidence": "high"
     }
   ],
-  "summary": "10 테헤란로88길 Teheran-ro 88-gil",
+  "summary": "10 테헤란로88길 10 Teheran-ro 88-gil",
   "readable": true,
   "model": "gpt-6-luna",
-  "latency_ms": 2051
+  "latency_ms": 3404
 }

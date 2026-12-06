@@ -9,6 +9,7 @@ from server.services.card import (
     card_summary_for_wearer,
     card_to_prompt_block,
     estimate_address,
+    evidence_building_number,
     match_registry,
     sanitize,
 )
@@ -135,10 +136,31 @@ def test_unavailable_registry_comparison_keeps_ocr_separate_from_match(fix, faci
 
 
 def test_unmatched_store_does_not_remove_separately_read_evidence_number():
-    obs = _ocr("10", "세븐일레븐 메트로광장점").model_copy(update={"purpose": "evidence"})
+    obs = _ocr("10", "테헤란로88길 10", "세븐일레븐 메트로광장점").model_copy(update={"purpose": "evidence"})
     card = apply_observation(_card(), obs, FIX, FACILITIES)
-    assert [item.text for item in card.visual.texts] == ["10", "세븐일레븐"]
+    assert [item.text for item in card.visual.texts] == ["10", "테헤란로88길 10", "세븐일레븐"]
+    assert evidence_building_number(card.visual) == "10"
     assert card.official_registry_match is None
+
+
+@pytest.mark.parametrize("labels, expected", [
+    (("50", "SLEEMARK SPORTS GROUP"), None),
+    (("50", "테헤란로88길"), None),
+    (("50", "도로 50"), None),
+    (("50", "테헤란로88길 50", "빨간 원 50"), None),
+    (("50", "버스 50"), None),
+    (("50", "테헤란로88길 50", "버스 50"), None),
+    (("50", "전화번호 02-50-4567"), None),
+    (("50", "테헤란로88길 50", "전화번호 02-50-4567"), None),
+    (("50", "50층"), None),
+    (("50", "테헤란로88길 50", "50층"), None),
+    (("10", "테헤란로88길 10", "버스 노선 50"), "10"),
+    (("10-2", "서울 강남구 역삼로 7번길 10-2"), "10-2"),
+    (("10", "Teheran-ro 88-gil 10"), "10"),
+])
+def test_evidence_number_requires_road_and_number_on_same_plate(labels, expected):
+    obs = _ocr(*labels).model_copy(update={"purpose": "evidence"})
+    assert evidence_building_number(obs) == expected
 
 
 @pytest.mark.parametrize("summary,fix,ko,en", [

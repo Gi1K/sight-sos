@@ -8,6 +8,7 @@ from server.core.models import CallState, EvidenceRequest, Facility, GpsFix, Inc
 from server.services import vlm
 
 FIXTURES = Path(__file__).resolve().parents[1] / "data" / "fixtures"
+OUTDOOR_SPEED_LIMIT_PHOTO = "dad14938-1029-4e69-88b8-6daf0cdcbf07"
 
 
 @pytest.fixture
@@ -39,6 +40,7 @@ def photo_flow(monkeypatch):
             "first": ["CU", "대치메트로칸점"],
             "manual": ["세븐일레븐", "메트로광장점"],
             "road_plus_unclassified_number": ["테헤란로88길", "88"],
+            OUTDOOR_SPEED_LIMIT_PHOTO: ["50", "SLEEMARK SPORTS GROUP"],
         }.get(request_id, [])
         return VisualObservation(
             request_id=request_id, captured_at=captured_at, source=source, purpose=purpose,
@@ -121,3 +123,17 @@ async def test_expired_evidence_upload_does_not_update_card(photo_flow):
     assert inc.card.session_version == 1
     vlm.analyze_photo.assert_not_awaited()
     flow.tell_agent_b.assert_not_awaited()
+
+
+async def test_adopted_outdoor_speed_limit_photo_is_not_a_building_number(photo_flow):
+    inc, fix = photo_flow
+    evidence = EvidenceRequest(request_id="question", kind="building_number", asked_at=fix.ts, status="asked_wearer")
+    inc.evidence.append(evidence)
+    inc.pending_question = "evidence_consent"
+
+    await flow.on_photo(OUTDOOR_SPEED_LIMIT_PHOTO, "test.jpg", fix.ts + 1, "rokid_camera")
+
+    assert evidence.observation_request_id == OUTDOOR_SPEED_LIMIT_PHOTO
+    assert evidence.status == "failed" and evidence.card_version == inc.card.session_version
+    assert inc.pending_question is None and inc.card.visual.readable
+    flow.tell_agent_b.assert_awaited_once_with(inc.incident_id, "사진으로는 건물번호를 확인할 수 없어요.")

@@ -24,12 +24,43 @@ def sanitize(text: str, max_len: int = 60) -> str:
     return " ".join(text.split())[:max(0, min(max_len, 60))].rstrip()
 
 
+BUILDING_NUMBER = re.compile(r"[0-9]{1,5}(?:-[0-9]{1,5})?")
+_ROAD_ADDRESS = re.compile(
+    r"(?:(?:[가-힣]+ +)?(?:[가-힣0-9]+[시도구군읍면동] +)+)?"
+    r"(?:[가-힣][가-힣0-9]+(?: +[0-9]+)? *(?:대로|번길|로|길)|"
+    r"[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*-(?:daero|ro|gil)(?: +[0-9]+-(?:beon)?gil)?) +"
+    rf"(?P<number>{BUILDING_NUMBER.pattern})",
+    re.IGNORECASE,
+)
+_NON_BUILDING_NUMBER = re.compile(
+    r"제한 *속도|속도 *제한|시속|km */ *h|\bmph\b|(?:빨간|붉은|적색) *(?:원|테두리)|red *(?:circle|ring)|"
+    r"버스|노선|전화|연락처|[0-9]+ *층|층수|\b(?:speed|bus|route|phone|tel|floor|level)\b",
+    re.IGNORECASE,
+)
+
+
+def address_number_in_text(text: str) -> str | None:
+    match = _ROAD_ADDRESS.fullmatch(text)
+    return match.group("number") if match else None
+
+
+def building_number_address(number: str, texts: list[OcrText]) -> OcrText | None:
+    """Require a road and the same number in one OCR item from the same plate."""
+    if not BUILDING_NUMBER.fullmatch(number):
+        return None
+    token = re.compile(rf"(?<![0-9]){re.escape(number)}(?![0-9])")
+    if any(_NON_BUILDING_NUMBER.search(item.text) and token.search(item.text) for item in texts):
+        return None
+    return next((item for item in texts
+                 if item.confidence != "low" and address_number_in_text(item.text) == number), None)
+
+
 def evidence_building_number(obs: VisualObservation | None) -> str | None:
-    """Read the building number placed first after checking it against the evidence OCR."""
+    """Verify the first evidence OCR item against the road address in the same photo."""
     if obs is None or not obs.readable or obs.purpose != "evidence" or not obs.texts:
         return None
     first = obs.texts[0]
-    if first.confidence != "low" and re.fullmatch(r"[0-9]{1,5}(?:-[0-9]{1,5})?", first.text):
+    if first.confidence != "low" and building_number_address(first.text, obs.texts) is not None:
         return first.text
     return None
 
@@ -51,6 +82,7 @@ def _without_unconfirmed_branch(obs: VisualObservation, match: RegistryMatch | N
     if match is not None or not obs.readable:
         return obs
 
+    building_number = evidence_building_number(obs)
     brands: dict[str, OcrText] = {}
     retained = []
     for item in obs.texts[:5]:
@@ -63,9 +95,9 @@ def _without_unconfirmed_branch(obs: VisualObservation, match: RegistryMatch | N
                 observation = OcrText(text=label, confidence=item.confidence)
                 brands[key] = observation
                 retained.append(observation)
-        elif (obs.purpose == "evidence" and item.confidence != "low"
-              and re.fullmatch(r"[0-9]{1,5}(?:-[0-9]{1,5})?", text)):
-            # Evidence OCR can include a building number separate from the store sign.
+        elif (building_number and item.confidence != "low"
+              and (text == building_number or address_number_in_text(text) == building_number)):
+            # Retain the address that establishes the number even when the store did not match.
             retained.append(OcrText(text=text, confidence=item.confidence))
 
     if not brands:

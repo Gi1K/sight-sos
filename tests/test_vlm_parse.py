@@ -11,7 +11,7 @@ from PIL import Image
 
 from server.core.models import CallState, Incident, SituationCard
 from server.routers import photo
-from server.services import vlm
+from server.services import card, vlm
 
 ROOT = Path(__file__).resolve().parents[1]
 CAPTURED_AT = 1_767_225_600_000
@@ -29,6 +29,10 @@ def _jpeg() -> bytes:
 ])
 async def test_analyze_preserves_metadata_and_uses_verified_request_shape(monkeypatch, model, effort, purpose, fixture):
     raw = (ROOT / "data" / "fixtures" / f"vlm_{model}_{effort}_{fixture}.json").read_text(encoding="utf-8")
+    if purpose == "evidence":
+        sample = json.loads(raw)
+        sample["texts"] = [{"text": "테헤란로88길 10", "confidence": "high"}]
+        raw = json.dumps(sample)
 
     def respond(request):
         body = json.loads(request.content)
@@ -58,7 +62,7 @@ async def test_analyze_preserves_metadata_and_uses_verified_request_shape(monkey
         "r1", CAPTURED_AT, "phone_camera", purpose, model,
     )
     if purpose == "evidence":
-        assert "10" in {item.text for item in result.texts}
+        assert card.evidence_building_number(result) == "10"
 
 
 def test_preprocessing_rotates_and_resizes(tmp_path):
@@ -122,7 +126,7 @@ def test_prompt_injection_sign_is_parsed_as_sanitized_ocr_data():
 
 
 @pytest.mark.parametrize("number, labels, expected", [
-    ("10", [("테헤란로88길", "high"), ("10", "high")], ["10", "테헤란로88길"]),
+    ("10", [("테헤란로88길", "high"), ("10", "high")], ["테헤란로88길"]),
     ("10", [("테헤란로88길 10", "high")], ["10", "테헤란로88길 10"]),
     ("10-2", [("테헤란로88길 10-2", "high")], ["10-2", "테헤란로88길 10-2"]),
     ("10", [("테헤란로88길 10-2", "high")], ["테헤란로88길 10-2"]),
@@ -130,6 +134,9 @@ def test_prompt_injection_sign_is_parsed_as_sanitized_ocr_data():
     ("88", [("테헤란로 88 길", "high"), ("Teheran-ro 88-gil", "high")],
      ["테헤란로 88 길", "Teheran-ro 88-gil"]),
     (None, [("88", "high"), ("테헤란로88길", "high")], ["테헤란로88길"]),
+    ("50", [("50", "high"), ("SLEEMARK SPORTS GROUP", "high")], ["SLEEMARK SPORTS GROUP"]),
+    ("50", [("테헤란로88길 50", "high"), ("제한속도 50", "high")], ["제한속도 50"]),
+    ("50", [("테헤란로88길 50", "low"), ("50", "high")], []),
 ])
 def test_evidence_number_must_be_grounded_in_readable_ocr(number, labels, expected):
     output = json.dumps({
@@ -138,7 +145,35 @@ def test_evidence_number_must_be_grounded_in_readable_ocr(number, labels, expect
     })
     result = vlm._parse_result(output, "evidence")
     assert [item.text for item in result.texts] == expected
-    assert result.summary == " ".join(expected)
+    assert result.summary == (" ".join(expected) if expected else "판독 불가")
+
+
+async def test_outdoor_dad14938_photo_rejects_speed_limit_with_provider_replay(monkeypatch):
+    request_id = "dad14938-1029-4e69-88b8-6daf0cdcbf07"
+    path = ROOT / "runtime" / "photos" / f"DEMO-003_{request_id}.jpg"
+    if not path.is_file():
+        pytest.skip("The outdoor recording stays in the local runtime directory")
+    expected_image = vlm._data_url(path)
+    # The initial OCR contained these two labels. Replay a mistaken evidence classification.
+    output = json.dumps({
+        "readable": True, "summary": "SLEEMARK SPORTS GROUP 간판과 제한속도 50 표지", "building_number": "50",
+        "texts": [{"text": "50", "confidence": "high"}, {"text": "SLEEMARK SPORTS GROUP", "confidence": "high"}],
+    })
+
+    def respond(request):
+        payload = json.loads(request.content)
+        assert payload["input"][0]["content"][1]["image_url"] == expected_image
+        return httpx.Response(200, json={"status": "completed", "output": [
+            {"content": [{"type": "output_text", "text": output}]},
+        ]})
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(respond))
+    monkeypatch.setattr(vlm.httpx, "AsyncClient", lambda **kwargs: client)
+    monkeypatch.setattr(vlm.settings, "OPENAI_API_KEY", "test_key")
+    monkeypatch.setattr(vlm.settings, "VLM_MODEL", "gpt-6-luna")
+    result = await vlm.analyze_photo(str(path), request_id, 1796535902317, "rokid_camera", "evidence")
+    assert result.readable and [item.text for item in result.texts] == ["SLEEMARK SPORTS GROUP"]
+    assert card.evidence_building_number(result) is None
 
 
 @pytest.fixture
