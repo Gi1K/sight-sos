@@ -212,6 +212,7 @@ class Incident(BaseModel):
 
 ### 4.3 상태·클라이언트 설정
 - `GET /healthz`, `GET /api/state` (L) — `/api/state`는 비밀값 제외. `hud`: 마지막으로 안경에 보낸 `{lines, level}` 또는 `null` (발표 화면 미러)
+- **안경 자동 시연 (DEMO 전용, 헤더 `X-Glasses-Token`, 실발신 무관)** — `POST /api/demo/gps {lat,lng,accuracy_m?}` 이 좌표를 `on_gps`로 처리(source=simulated_gps)하고 켜진 동안 안경 실제 GPS·실카메라 촬영 명령·capture_done을 무시(촬영 요청 ID·HUD는 그대로) / `POST /api/demo/say {text}` A가 안경에서 말함(announce) / `POST /api/demo/photo {request_id, which: cu|seven|addr}` 훈련용 표지를 그 요청 ID 사진으로(source=fixture) / `POST /api/demo/stop` 상태·HUD 유지, 실제 GPS·카메라 복귀 (`/api/reset`도 해제)
 - `GET /api/demo-speech` (WS7, 읽기 전용) → `{incident_id, started_at, a, b}` — A·B 최근 assistant 발화(정제, 2.5초 캐시, 실패 시 빈 값)
 - `GET /api/nav/route` (WS5, 읽기 전용, `/api/state`와 같은 인증) → `{incident_id, place_id, route_id, coordinates:[[lng,lat],…]}` — 길안내 없으면 `route_id:null`, 빈 배열 (상황판·안경 지도)
 - `GET /api/rtc-config?role=a|b` (WS3, 헤더 `X-Glasses-Token`) → `{"appId","channel","uid","token"}` — 브라우저 클라이언트용 (`role=a` → sos-glasses/8001, `role=b` → 현재 인시던트 sos-phone-<seq>/9001)

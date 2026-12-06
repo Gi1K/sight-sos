@@ -131,6 +131,8 @@ async def on_glasses_message(msg: dict) -> None:
         if settings.GLASSES_AUDIO in ("bridge", "browser") and not state.agent_a_id:
             _spawn(_start_agent_a(), "start_agent_a")
     elif t == "gps":
+        if demo["gps_override"]:  # 안경 자동 시연 중: 실제 GPS 무시 (/api/demo/gps가 넣는 좌표만)
+            return
         try:
             lat, lng = float(msg["lat"]), float(msg["lng"])
             if not (-90 <= lat <= 90 and -180 <= lng <= 180) or (abs(lat) < 1e-6 and abs(lng) < 1e-6):
@@ -143,6 +145,8 @@ async def on_glasses_message(msg: dict) -> None:
     elif t == "sos":
         await start_sos(None, "key")
     elif t == "capture_done":
+        if demo["gps_override"]:  # 안경 자동 시연 중엔 실카메라 결과를 쓰지 않는다 (fixture만)
+            return
         if not msg.get("ok", True):
             await _on_capture_failed(str(msg.get("request_id") or ""), str(msg.get("error") or "")[:80])
     elif t == "log":
@@ -158,6 +162,56 @@ def _note_bad_gps(lat: float, lng: float) -> None:
     if _bad_gps_count in (1, 10) or _bad_gps_count % 100 == 0:  # 로그 폭주 방지
         log.warning("invalid gps ignored (%s, %s) x%d", lat, lng, _bad_gps_count)
         incident_log("gps_invalid", lat=lat, lng=lng, count=_bad_gps_count)
+
+
+# ───────────── 안경 자동 시연 (DEMO 전용, /api/demo/*) ─────────────
+demo: dict = {"gps_override": False}
+DEMO_PHOTOS = {"cu": "sign_cu.png", "seven": "sign_seven.png", "addr": "sign_addr.png"}
+
+
+async def demo_gps(lat: float, lng: float, accuracy_m: float | None) -> dict:
+    if not (-90 <= lat <= 90 and -180 <= lng <= 180) or (abs(lat) < 1e-6 and abs(lng) < 1e-6):
+        return {"ok": False, "error": "bad_coordinates"}
+    if not demo["gps_override"]:
+        demo["gps_override"] = True
+        incident_log("demo_gps_override", on=True)
+    await on_gps(GpsFix(lat=lat, lng=lng, accuracy_m=accuracy_m, ts=now_ms(), source="simulated_gps"))
+    return {"ok": True, "override": True}
+
+
+async def demo_say(text: str) -> dict:
+    text = clip_utf8(" ".join((text or "").split()))
+    if not text:
+        return {"ok": False, "error": "empty"}
+    incident_log("demo_say", text=text)
+    await announce(text)
+    return {"ok": True, "agent_a": bool(state.agent_a_id)}
+
+
+async def _send_capture(msg: dict) -> bool:
+    """안경 자동 시연 중엔 실카메라 촬영을 보내지 않는다 (요청 ID·HUD는 그대로, 사진은 /api/demo/photo)."""
+    if demo["gps_override"]:
+        incident_log("capture_suppressed", request_id=msg.get("request_id"), purpose=msg.get("purpose"))
+        return False
+    return await hub.send_glasses_json(msg)
+
+
+async def demo_stop() -> dict:
+    """자동 시연 끝: 상태·HUD는 그대로 두고 실제 GPS·실카메라로 복귀."""
+    was = demo["gps_override"]
+    demo["gps_override"] = False
+    incident_log("demo_gps_override", on=False)
+    return {"ok": True, "was_on": was}
+
+
+def demo_photo(request_id: str, which: str) -> dict:
+    name = DEMO_PHOTOS.get(which)
+    if not name:
+        return {"ok": False, "error": "which must be cu|seven|addr"}
+    path = ROOT / "data" / "photos" / name
+    incident_log("demo_photo", request_id=request_id, which=which)
+    _spawn(on_photo(request_id, str(path), now_ms(), "fixture"), "demo_photo")  # 출처는 정직하게 fixture
+    return {"ok": True, "request_id": request_id, "source": "fixture"}
 
 
 async def _start_agent_a() -> None:
@@ -238,7 +292,7 @@ async def start_sos(statement: str | None, trigger: str) -> Incident:
     incident_log("sos", trigger=trigger, statement=stmt, location=fix.model_dump() if fix else None)
     incident_log("card", version=card.session_version, estimated_address=address)
     await hub.hud(["SOS started" if _en() else "SOS 시작", "Checking photo" if _en() else "사진·위치 확인 중", ""], "warn")
-    sent = await hub.send_glasses_json({"type": "capture", "request_id": req, "purpose": "initial"})
+    sent = await _send_capture({"type": "capture", "request_id": req, "purpose": "initial"})
     incident_log("capture", request_id=req, purpose="initial", sent=sent)
     _spawn(_capture_timeout(inc), "capture_timeout")
     if settings.AUTO_CALL:
@@ -1091,7 +1145,7 @@ async def answer_evidence_request(consent: bool) -> dict:
         return {"ok": True, "say": "Okay, don't push yourself." if _en() else "알겠어요. 무리하지 마세요."}
     pending.status = "capturing"
     pending.observation_request_id = uuid.uuid4().hex[:8]
-    sent = await hub.send_glasses_json({"type": "capture", "request_id": pending.observation_request_id,
+    sent = await _send_capture({"type": "capture", "request_id": pending.observation_request_id,
                                         "purpose": "evidence"})
     incident_log("capture", request_id=pending.observation_request_id, purpose="evidence", sent=sent)
     await hub.hud(["Taking photo" if _en() else "촬영 중", "", ""], "info")
@@ -1183,6 +1237,7 @@ async def reset_incident() -> dict:
             t.cancel()
     _navigation = None
     _auto.update(incident=None, task=None, state=None, deadline=None)
+    demo["gps_override"] = False
     if inc:
         incident_log("reset", call_status=inc.call.status, nav=inc.nav.status)
     state.incident = None

@@ -143,6 +143,56 @@ async def register_agent_a(body: AgentARegistration, x_glasses_token: str | None
     return {"ok": True}
 
 
+class DemoGps(BaseModel):
+    lat: float
+    lng: float
+    accuracy_m: float | None = 8.0
+
+
+class DemoSay(BaseModel):
+    text: str
+
+
+class DemoPhoto(BaseModel):
+    request_id: str
+    which: str
+
+
+def _demo_auth(token: str | None) -> None:
+    if not settings.GLASSES_TOKEN or token != settings.GLASSES_TOKEN:
+        raise HTTPException(status_code=401, detail="bad token")
+
+
+@app.post("/api/demo/gps")
+async def demo_gps(body: DemoGps, x_glasses_token: str | None = Header(default=None)) -> dict:
+    """안경 자동 시연: 이 좌표를 GPS로 처리하고, 켜진 동안 안경의 실제 GPS는 무시 (reset 때 꺼짐)."""
+    _demo_auth(x_glasses_token)
+    return await flow.demo_gps(body.lat, body.lng, body.accuracy_m)
+
+
+@app.post("/api/demo/say")
+async def demo_say(body: DemoSay, x_glasses_token: str | None = Header(default=None)) -> dict:
+    """안경 자동 시연: 에이전트 A가 안경에서 말한다 (announce, 512바이트)."""
+    _demo_auth(x_glasses_token)
+    return await flow.demo_say(body.text)
+
+
+@app.post("/api/demo/photo")
+async def demo_photo(body: DemoPhoto, x_glasses_token: str | None = Header(default=None)) -> dict:
+    """안경 자동 시연: 훈련용 표지(cu|seven|addr)를 그 request_id 사진으로 넣는다 (출처 fixture)."""
+    _demo_auth(x_glasses_token)
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", body.request_id):
+        raise HTTPException(status_code=422, detail="bad request_id")
+    return flow.demo_photo(body.request_id, body.which)
+
+
+@app.post("/api/demo/stop")
+async def demo_stop(x_glasses_token: str | None = Header(default=None)) -> dict:
+    """안경 자동 시연 끝: 상태·HUD 유지, 실제 GPS·실카메라 복귀 (reset도 같은 효과 + 인시던트 닫기)."""
+    _demo_auth(x_glasses_token)
+    return await flow.demo_stop()
+
+
 @app.post("/api/reset")
 async def reset_incident(x_glasses_token: str | None = Header(default=None)) -> dict:
     """리허설용: 진행 중 인시던트를 닫고 새 SOS를 받을 수 있게 한다 (통화는 끊지 않음 — 로그에 남김)."""

@@ -388,3 +388,38 @@ async def test_key_sos_starts_evacuation_like_voice(env, monkeypatch):
     await flow.start_sos("도와줘", "voice")  # 음성 경로는 ws3 도구가 맡는다 (중복 없음)
     await _settle()
     assert not started
+
+
+async def test_demo_gps_override_say_and_photo(env, monkeypatch):
+    seen = []
+
+    async def on_photo(request_id, path, captured_at, source):
+        seen.append((request_id, path.endswith("sign_addr.png"), source))
+
+    monkeypatch.setattr(flow, "on_photo", on_photo)
+    r = await flow.demo_gps(37.505071, 127.064157, 8)
+    assert r["ok"] and flow.state.last_gps.source == "simulated_gps"
+    await flow.on_glasses_message({"type": "gps", "lat": 37.6, "lng": 127.1, "accuracy_m": 5, "ts": 1})
+    assert flow.state.last_gps.lat == 37.505071  # 실제 GPS 무시
+    assert (await flow.demo_gps(0, 0, 5))["ok"] is False
+    assert (await flow.demo_say("  다음 모퉁이에서 오른쪽이에요  "))["ok"] and env.said[-1] == "다음 모퉁이에서 오른쪽이에요"
+    assert flow.demo_photo("r1", "addr")["ok"] and flow.demo_photo("r2", "x")["ok"] is False
+    await _settle()
+    assert seen == [("r1", True, "fixture")]
+    await flow.reset_incident()
+    await flow.on_glasses_message({"type": "gps", "lat": 37.6, "lng": 127.1, "accuracy_m": 5, "ts": 1})
+    assert flow.state.last_gps.lat == 37.6  # reset 뒤 실제 GPS 다시 받음
+
+
+async def test_demo_mode_suppresses_real_capture_until_stop(env, monkeypatch):
+    monkeypatch.setattr(flow, "CAPTURE_TIMEOUT_S", 60)
+    await flow.demo_gps(37.505071, 127.064157, 8)
+    inc = await flow.start_sos(None, "manual")
+    assert not any(m.get("type") == "capture" for m in env.sent)  # 실카메라 안 부름
+    assert inc.capture_request_id
+    await flow.on_glasses_message({"type": "capture_done", "request_id": inc.capture_request_id, "ok": False})
+    assert inc.capture_status == "pending"  # 실카메라 실패는 무시
+    assert (await flow.demo_stop())["was_on"] is True
+    await flow.on_glasses_message({"type": "gps", "lat": 37.6, "lng": 127.1, "accuracy_m": 5, "ts": 1})
+    assert flow.state.last_gps.lat == 37.6
+    assert flow.state.incident is inc  # 상태 유지
