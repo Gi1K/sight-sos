@@ -264,7 +264,7 @@ async def _sos_evacuate(inc, data: dict) -> dict:
 
 A_NAMES = {"cancelAutoCall", "startSOS", "getSituation", "findHelpPlace", "startNavigation", "requestTestCall", "confirmArrival",
            "getStatus", "answerEvidenceRequest"}
-B_NAMES = {"getSituation", "getLatestSituation", "requestEvidence"}
+B_NAMES = {"getSituation", "getLatestSituation", "requestEvidence", "reportDispatch"}
 
 
 async def _a_tool(name: str, args: dict) -> dict:
@@ -376,6 +376,14 @@ async def _b_tool(name: str, incident_id: str, args: dict) -> dict:
         kind = str(args.get("kind") or "surroundings")
         res = await flow.request_evidence(incident_id, kind)
         return _out(bool(res.get("ok")), res.get("say", ""), {k: v for k, v in res.items() if k not in ("ok", "say")})
+    if name == "reportDispatch":
+        from server.services.agora_agents import dispatch_relay_on
+        note = _clean(args.get("note"))
+        if not dispatch_relay_on() or not note:
+            return _out(False, _t("네, 고맙습니다.", "Okay, thank you."))
+        res = await flow.report_dispatch(incident_id, note, source="agent_b")
+        return _out(bool(res.get("ok")), res.get("say") or _t("네, 전달할게요.", "Okay, I'll pass that on."),
+                    {k: v for k, v in res.items() if k not in ("ok", "say")})
     if name in ("getSituation", "getLatestSituation"):
         latest = name == "getLatestSituation"
         view = flow.card_view(incident_id, latest=latest)

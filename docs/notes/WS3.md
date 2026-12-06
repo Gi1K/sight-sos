@@ -71,6 +71,11 @@ TTS 질문 6개를 μ-law 8kHz 왕복(전화 음질) + 앞뒤 잡음, 맨 앞에
 - 남은 오인식 "88길 10이 보여요"→"12" (십이)는 문장 문제 → B 프롬프트: 숫자 뒤에 '이' 붙이지 않기, "10, 이렇게 적혀 있어요". 재시험에서 정확. prompt_eval 40/40.
 - ws6이 stream_echo 받아쓰기로 전후 비교.
 
+## 출동 전달 DISPATCH_RELAY (14:2x, lead 계약)
+- B 도구 `reportDispatch(note)` → `flow.report_dispatch(incident_id, note, source="agent_b")`. **`DISPATCH_RELAY=1`이고 flow에 함수가 있을 때만** 도구 노출 + B 프롬프트에 "출동 전달" 규칙 덧붙임. 0이면 B 도구 3개·프롬프트 그대로(출동 주장 금지 유지). 라우터도 0이면 flow 호출 없이 ok=false.
+- A: "통화 어떻게 됐어?/신고 됐어?" → getStatus → `call_summary` 그대로.
+- 시험(스위치 1, 각 2회): "순찰차 출동할게요"·"보내드리고 있어요, 3분" → reportDispatch(note=상대 말) ✓ / "경찰 보내 드릴까요?"·"알겠습니다, 확인해 볼게요"·"출동했어요?" → 호출 안 함 ✓ / A 통화 질문 → getStatus ✓. prompt_eval 40/40.
+
 ## 남은 것 (서버 재시작 후 실서버로)
 - [ ] 공유 서버 빈 창에서 `smoke_agora_b.py` 재실행 → 역질의 끝까지 (requestEvidence → 동의 → 주소판 사진 → "확인됐어요?"에 새 사진 답)
 - [ ] fake_glasses `--mic` "누가 따라오는 것 같아. 도와줘" → 로그 `tool a/startSOS args={"userStatement": "…"}` 한국어 확인

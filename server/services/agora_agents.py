@@ -132,11 +132,29 @@ def load_prompt(role: str, lang: str | None = None) -> str:
     return p.read_text(encoding="utf-8").strip()
 
 
+DISPATCH_RULE = {
+    "ko": """출동 전달 (reportDispatch)
+- 상대가 실제로 출동을 말했을 때만 ("출동할게요", "보낼게요", "가겠습니다", "가고 있어요") reportDispatch를 부른다. note에는 상대가 한 말을 그대로 짧게 넣는다.
+- 상대가 출동을 말하지 않았으면 부르지 않는다. 묻거나 추측해서 부르지 않는다. 지어내지 않는다.
+- 부른 뒤에는 "네, 전달할게요."처럼 짧게만 말한다. 네가 출동이나 접수를 주장하지 않는 규칙은 그대로다.""",
+    "en": """Dispatch relay (reportDispatch)
+- Call reportDispatch only when the caller actually says they are sending someone ("we'll send officers", "we're on the way"). Put their words, short, in note.
+- If they didn't say so, don't call it. Never guess or make it up.
+- After calling it, just say "Okay, I'll pass that on." You still never claim a dispatch yourself.""",
+}
+
+
+def dispatch_relay_on() -> bool:
+    from server.core import flow
+    return bool(getattr(settings, "DISPATCH_RELAY", False)) and hasattr(flow, "report_dispatch")
+
+
 def agent_b_prompt(incident: Incident, now: int | None = None) -> str:
     from server.services.card import card_to_prompt_block  # WS4 (sanitize 포함)
     lang = _lang()
     block = card_to_prompt_block(incident.card, lang, now or now_ms())
-    return f"{load_prompt('b', lang)}\n\n{CARD_HEADER[lang].format(iid=incident.incident_id)}\n{block}"
+    rule = f"\n\n{DISPATCH_RULE[lang]}" if dispatch_relay_on() else ""  # 스위치 0이면 프롬프트 그대로
+    return f"{load_prompt('b', lang)}{rule}\n\n{CARD_HEADER[lang].format(iid=incident.incident_id)}\n{block}"
 
 
 def llm_config(role: str, system: str, greeting: str | None) -> dict:
@@ -183,12 +201,16 @@ TOOLS_B: list[tuple[str, str, dict]] = [
     ("getLatestSituation", "Latest GPS and observations with their ages in seconds. Use when asked again where they are or for results.", _p()),
     ("requestEvidence", "Ask the wearer, via the glasses, to take a photo when the caller asks about something visible that is not in the card.",
      _p({"kind": {"type": "string", "enum": ["building_number", "sign", "surroundings"]}})),
+    ("reportDispatch", "Relay to the wearer that the caller said they are dispatching help. Only when the caller actually said so.",
+     _p({"note": {"type": "string", "description": "The caller's own words, short."}})),
 ]
 
 
 def tool_definitions(role: Literal["a", "b"], incident_id: str | None = None) -> list[dict]:
     base = settings.PUBLIC_BASE_URL.rstrip("/")
     specs = TOOLS_A if role == "a" else TOOLS_B
+    if role == "b" and not dispatch_relay_on():  # DISPATCH_RELAY=0이면 B 도구 3개 그대로
+        specs = [s for s in specs if s[0] != "reportDispatch"]
     if role == "a":
         from server.core import flow  # 자동 신고(lead)가 들어오기 전에는 도구를 노출하지 않는다
         if not (hasattr(flow, "cancel_auto_call") and getattr(settings, "AUTO_CALL", False)):  # AUTO_CALL=0이면 8개 그대로

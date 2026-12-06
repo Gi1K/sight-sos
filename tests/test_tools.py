@@ -440,3 +440,28 @@ def test_start_sos_fallbacks(monkeypatch):
     with client() as c:
         r = c.post("/tools/a/startSOS", headers=H, json={"userStatement": "도와줘"})
     assert r.status_code == 200 and "위치 확인되면 바로 알려 드릴게요" in r.json()["say"]
+
+
+def test_report_dispatch_switch(monkeypatch):
+    _incident()
+    got = []
+
+    async def fake_report(incident_id, note, source="agent_b"):
+        got.append((incident_id, note, source))
+        return {"ok": True, "say": "네, 전달할게요."}
+
+    monkeypatch.setattr(flow, "report_dispatch", fake_report, raising=False)
+    monkeypatch.setattr(settings, "DISPATCH_RELAY", 0, raising=False)
+    names = lambda: [t["function"]["name"] for t in aa.tool_definitions("b", "DEMO-001")]
+    assert "reportDispatch" not in names() and "출동 전달" not in aa.agent_b_prompt(state.incident)
+    body = {"id": "c", "name": "reportDispatch", "arguments": {"note": "지금 출동할게요"}}
+    with client() as c:
+        assert c.post("/tools/b/reportDispatch?incident=DEMO-001", headers=H, json=body).json()["ok"] is False
+    assert got == []
+    monkeypatch.setattr(settings, "DISPATCH_RELAY", 1, raising=False)
+    assert "reportDispatch" in names() and "출동 전달" in aa.agent_b_prompt(state.incident)
+    with client() as c:
+        r = c.post("/tools/b/reportDispatch?incident=DEMO-001", headers=H, json=body).json()
+        other = c.post("/tools/b/reportDispatch?incident=DEMO-009", headers=H, json=body).json()
+    assert r == {"ok": True, "say": "네, 전달할게요.", "data": {}} and other["ok"] is False
+    assert got == [("DEMO-001", "지금 출동할게요", "agent_b")]
