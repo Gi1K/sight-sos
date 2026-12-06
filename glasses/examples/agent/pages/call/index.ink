@@ -714,6 +714,11 @@
     </view>
 
     <view class="body">
+      <view ink:if="{{hudKind === 'countdown' || hudKind === 'canceled'}}" class="block auto-notice {{hudKind === 'countdown' ? 'countdown' : 'canceled'}}">
+        <text class="{{hudKind === 'countdown' ? 'countdown-title' : 'main'}}">{{hud.main}}</text>
+        <text ink:if="{{hud.l2}}" class="secondary">{{hud.l2}}</text>
+        <text ink:if="{{hud.l3}}" class="detail">{{hud.l3}}</text>
+      </view>
       <view ink:if="{{captureWaiting}}" class="block hud-warn">
         <text class="eyebrow">촬영 대기</text>
         <text class="main">화면을 열어 주세요</text>
@@ -728,16 +733,16 @@
         <text class="main">{{hud.l2}}</text>
         <text class="secondary">{{hud.l3}}</text>
       </view>
-      <view ink:elif="{{hudKind === 'call' && !readingCaptions && !(captionPage && canControl)}}" class="block">
+      <view ink:elif="{{hudKind === 'call' && !readingCaptions && !(captionPage && canControl)}}" class="block call-status">
         <text class="eyebrow">모의 신고 통화</text>
         <text class="main">{{hud.main}}</text>
       </view>
-      <view ink:elif="{{readingCaptions || ((hudKind === 'standby' || hudKind === 'call' || (!hud.main && !hud.l2 && !hud.l3)) && captionPage && (canControl || reviewAfterCall))}}" class="block">
+      <view ink:elif="{{(hudKind !== 'countdown' && hudKind !== 'canceled') && (readingCaptions || ((hudKind === 'standby' || hudKind === 'call' || (!hud.main && !hud.l2 && !hud.l3)) && captionPage && (canControl || reviewAfterCall)))}}" class="block">
         <text class="eyebrow">{{captionSpeaker === 'user' ? '내가 한 말' : '동행 안내'}}</text>
         <text ink:for="{{captionLines}}" class="caption">{{item}}</text>
         <text ink:if="{{!captionPage}}" class="secondary">자막을 기다리고 있어요</text>
       </view>
-      <view ink:elif="{{hudKind !== 'standby' && (hud.main || hud.l2 || hud.l3)}}" class="block hud-{{hud.level}}">
+      <view ink:elif="{{hudKind !== 'standby' && hudKind !== 'countdown' && hudKind !== 'canceled' && (hud.main || hud.l2 || hud.l3)}}" class="block hud-{{hud.level}}">
         <view ink:if="{{hud.level === 'nav' && miniMap}}" class="map-panel">
           <map class="mini-map" style="height: {{miniMap.height}}px" tile-url="{{miniMap.tiles}}" latitude="{{miniMap.lat}}" longitude="{{miniMap.lng}}" zoom="{{miniMap.zoom}}" map-style="{{miniMap.style}}">
             <template slot="overlays">
@@ -752,7 +757,7 @@
         <text ink:if="{{hud.l2}}" class="secondary">{{hud.l2}}</text>
         <text ink:if="{{hud.l3}}" class="detail">{{hud.l3}}</text>
       </view>
-      <view ink:else class="block">
+      <view ink:elif="{{hudKind !== 'countdown' && hudKind !== 'canceled'}}" class="block">
         <text class="main">{{audioMode === 'checking' ? '음성 설정 확인 중' : audioMode === 'unavailable' ? '음성 설정 확인 필요' : audioMode === 'browser' ? '브라우저 음성 모드' : audioMode === 'bridge' ? '동행 음성 안내' : phase === 'idle' ? '도움이 필요하면' : title}}</text>
         <text class="secondary">{{audioMode === 'checking' || audioMode === 'unavailable' ? '서버 연결 상태를 확인해 주세요' : audioMode === 'bridge' ? (bridgeMic === 'on' ? '지금 상황을 말해 주세요' : '마이크를 켜고 말씀해 주세요') : audioMode === 'browser' ? '사진·위치 안내를 표시해요' : captionStatus === 'Captions unavailable' ? copy.transcriptFailed : hint}}</text>
         <text ink:if="{{phase === 'idle'}}" class="detail">템플 버튼을 길게 눌러도 돼요</text>
@@ -805,7 +810,10 @@
   .header { height: 28px; border-bottom: 1px solid var(--g24); padding-bottom: 6px; }
   .chips { gap: 6px; }
   .call-chip { border-color: var(--g72); }
-  .question { padding: 6px 12px; border: 1px solid var(--g72); border-radius: 6px; background-color: var(--g12); }
+  .question { padding: 8px 12px; border: 1px solid var(--g72); border-radius: 6px; background-color: var(--g12); }
+  .call-status, .auto-notice { padding: 6px 12px; border-left: 2px solid var(--g48); }
+  .countdown { border-color: var(--g100); background-color: var(--g12); }
+  .countdown-title { font-size: 26px; line-height: 30px; font-weight: 600; color: var(--g100); }
   .chip { height: 20px; padding: 0 8px; gap: 6px; border: 1px solid var(--g24); border-radius: 4px; }
   .chip-label, .eyebrow, .notice { font-size: 12px; line-height: 16px; color: var(--g72); }
   .dot { height: 6px; width: 6px; border-radius: 4px; border: 1px solid var(--g48); }
@@ -823,7 +831,7 @@
   .detail { font-size: 14px; line-height: 18px; color: var(--g48); }
   .notice { color: var(--g100); }
   .caption { font-size: 19px; line-height: 22px; color: var(--g100); }
-  .viewfinder { height: 100%; }
+  .viewfinder { flex: 1; min-height: 0; }
   .camera-preview { flex: 1; min-height: 0; width: 100%; }
   .footer { min-height: 32px; }
   .controls { gap: 8px; }

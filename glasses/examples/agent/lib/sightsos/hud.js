@@ -38,13 +38,15 @@ const CALL_LINES = new Map([
 export function presentHud(msg) {
   const hud = hudView(msg);
   const callLine = CALL_LINES.get(hud.main);
-  const standby = hud.main === 'SIGHT SOS' && ['대기 중', 'Standing by'].includes(hud.l2);
-  const evidence = hud.main === '전화 상대 질문' || hud.main === 'Caller asks';
-  return {
-    hud,
-    hudKind: evidence ? 'evidence' : callLine ? 'call' : standby ? 'standby' : '',
-    ...(callLine !== undefined ? { callLine } : {}),
-  };
+  if (callLine) return { hud, hudKind: 'call', callLine };
+  if (hud.level === 'warn' && /^자동 신고 [1-9]\d*초$/.test(hud.main))
+    return { hud, hudKind: 'countdown' };
+  if (hud.level === 'info' && hud.main === '자동 신고 취소됨') return { hud, hudKind: 'canceled' };
+  if (hud.main === '전화 상대 질문' || hud.main === 'Caller asks')
+    return { hud, hudKind: 'evidence' };
+  if (hud.main === 'SIGHT SOS' && ['대기 중', 'Standing by'].includes(hud.l2))
+    return { hud, hudKind: 'standby' };
+  return { hud, hudKind: '' };
 }
 
 export function callLineFromStatus(status) {

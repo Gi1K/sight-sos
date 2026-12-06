@@ -217,6 +217,22 @@ test('live call labels persist through navigation; evidence uses all three serve
   assert.equal('callLine' in presentHud({ lines: ['다음 안내'], level: 'nav' }), false);
 });
 
+test('automatic call countdown, cancellation and dialing display the original server frames', () => {
+  const hint = "취소: '취소'라고 말하기";
+  for (let seconds = 10; seconds > 0; seconds--) {
+    const lines = [`자동 신고 ${seconds}초`, hint, ''];
+    const view = presentHud({ type: 'hud', lines, level: 'warn' });
+    assert.equal(view.hudKind, 'countdown');
+    assert.deepEqual([view.hud.main, view.hud.l2, view.hud.l3], lines);
+  }
+  const canceled = presentHud({ type: 'hud', lines: ['자동 신고 취소됨', '', ''], level: 'info' });
+  assert.equal(canceled.hudKind, 'canceled');
+  assert.equal(canceled.hud.main, '자동 신고 취소됨');
+  const dial = presentHud({ type: 'hud', lines: ['테스트 신고 발신', '', ''], level: 'warn' });
+  assert.equal(dial.hudKind, 'call');
+  assert.equal(dial.hud.main, '테스트 신고 발신');
+});
+
 test('a navigation update retains both the caller question and the last confirmed call state until the server clears them', async () => {
   const { createSightSos } = await import('../examples/agent/lib/sightsos/index.js');
   let receive;
