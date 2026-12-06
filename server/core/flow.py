@@ -267,8 +267,13 @@ async def on_photo(request_id: str, path: str, captured_at: int, source: str) ->
         fresh = next((item for item in inc.card.visual_history if item.request_id == request_id), None)
         if first_capture:
             inc.capture_status = "failed" if obs.summary == "판독 실패" else "analyzed"
+        building_number = None
         if evidence is not None:
-            evidence.status = "answered" if fresh and fresh.readable and fresh.texts else "failed"
+            if evidence.kind == "building_number":
+                building_number = card.evidence_building_number(fresh)
+                evidence.status = "answered" if building_number else "failed"
+            else:
+                evidence.status = "answered" if fresh and fresh.readable and fresh.texts else "failed"
         _touch_card()
         if evidence is not None:
             evidence.card_version = inc.card.session_version
@@ -282,9 +287,17 @@ async def on_photo(request_id: str, path: str, captured_at: int, source: str) ->
             _spawn(_fill_address_fallback(inc), "address_fallback")
 
         if evidence is not None:
-            sentence = _observed_sentence(fresh) if fresh is not None else (
-                "Couldn't confirm it from the photo." if _en() else "사진으로는 확인이 안 돼요."
-            )
+            if evidence.kind == "building_number":
+                if building_number:
+                    sentence = (f"The new photo shows building number {building_number}." if _en()
+                                else f"방금 찍은 사진에 건물번호 {building_number}이라고 적혀 있어요.")
+                else:
+                    sentence = ("I couldn't confirm the building number from the photo." if _en()
+                                else "사진으로는 건물번호를 확인할 수 없어요.")
+            else:
+                sentence = _observed_sentence(fresh) if fresh is not None else (
+                    "Couldn't confirm it from the photo." if _en() else "사진으로는 확인이 안 돼요."
+                )
             incident_log("evidence_done", request_id=evidence.request_id, status=evidence.status, said=sentence,
                          round_trip_ms=now_ms() - evidence.asked_at)
         else:
@@ -376,6 +389,24 @@ async def _offer_navigation(inc: Incident) -> None:
                    if _en() else f"전화를 걸고 있어요. 가장 가까운 안심지킴이집은 {f.name}, {round(d)}미터예요. 안내할까요?")
 
 
+_call_started: dict[str, int] = {}
+
+
+def _call_summary(inc: Incident, status: str) -> str | None:
+    """통화 종료를 착용자에게 (상호작용 ③, ws6 F8 문장). 사실만 — 출동·접수 주장 없음."""
+    try:
+        from server.services.phone_call import summary_for_wearer
+    except (ModuleNotFoundError, ImportError):
+        return None
+    started = _call_started.pop(inc.incident_id, None)
+    duration = round((now_ms() - started) / 1000) if started else None
+    try:
+        return summary_for_wearer(status, duration, None)
+    except Exception:
+        log.exception("summary_for_wearer failed")
+        return None
+
+
 async def on_call_status(call_id: str, status: str, hangup_cause: str | None = None) -> None:
     inc = state.incident
     if not inc:
@@ -393,6 +424,8 @@ async def on_call_status(call_id: str, status: str, hangup_cause: str | None = N
     if status == prev:
         return
     en = _en()
+    if status == "in-progress":
+        _call_started[inc.incident_id] = now_ms()
     if status == "ringing":
         await hub.hud(["Test call ringing" if en else "신고 전화 연결 중", "", ""], "warn")
     elif status == "in-progress":
@@ -401,10 +434,10 @@ async def on_call_status(call_id: str, status: str, hangup_cause: str | None = N
                        else "전화가 연결됐어요. 상황을 전하고 있어요.")
     elif status in _CALL_FAILED:
         await hub.hud(["Call failed" if en else "전화 연결 실패", "", ""], "warn")
-        await announce("The call couldn't be connected." if en else "전화 연결에 실패했어요.")
+        await announce(_call_summary(inc, status) or ("The call couldn't be connected." if en else "전화 연결에 실패했어요."))
     elif status == "completed":
         await hub.hud(["Call ended" if en else "신고 전화 종료", "", ""], "info")
-        await announce("The test call has ended." if en else "신고 전화가 끝났어요.")
+        await announce(_call_summary(inc, status) or ("The test call has ended." if en else "신고 전화가 끝났어요."))
         # B history는 ws6 /ws/phone이 종료 때 인시던트 로그에 남기고 leave한다 (중복 저장 안 함)
 
 

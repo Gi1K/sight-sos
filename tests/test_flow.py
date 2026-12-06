@@ -97,7 +97,7 @@ async def test_call_needs_consent_then_places_and_offers_nav(env, monkeypatch):
     await flow.on_call_status("c1", "in-progress")  # 같은 상태는 다시 말하지 않음
     assert env.said[-1].startswith("전화가 연결됐어요") and env.said.count(env.said[-1]) == 1
     await flow.on_call_status("c1", "no-answer")
-    assert env.said[-1] == "전화 연결에 실패했어요."
+    assert env.said[-1] in ("전화 연결에 실패했어요.", "상대가 모의 신고 전화를 받지 않았어요.")
 
 
 async def test_call_without_phone_module_fails_honestly(env, monkeypatch):
