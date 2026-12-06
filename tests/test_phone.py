@@ -100,6 +100,7 @@ def env(monkeypatch, tmp_path):
     monkeypatch.setattr(kat, "create_call", fake_create_call)
     monkeypatch.setattr(flow, "LOG_DIR", tmp_path)
     monkeypatch.setattr(phone, "OPENING_DELAY_S", 0.0)
+    monkeypatch.setattr(phone, "OPENING_RETRY_S", 0.0)
     monkeypatch.setattr(phone, "OPENING_GUARD_S", 0.0)
     monkeypatch.setattr(phone, "_streams", 0)
     phone_call.reset()

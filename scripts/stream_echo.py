@@ -173,14 +173,28 @@ class FakePhone:
             await asyncio.sleep(0.05)
 
 
-async def fake_phone(server: str, barge: bool) -> int:
+async def transcribe_ulaw(ulaw: bytes, path: Path) -> str:
+    """받은 B 음성을 받아쓴다 (고지문이 잘리지 않았는지 확인용)."""
+    import audioop
+    from openai import AsyncOpenAI
+    from server.config import settings
+    with wave.open(str(path), "wb") as w:
+        w.setnchannels(1); w.setsampwidth(2); w.setframerate(8000)
+        w.writeframes(audioop.ulaw2lin(ulaw, 2))
+    with path.open("rb") as f:
+        r = await AsyncOpenAI(api_key=settings.OPENAI_API_KEY).audio.transcriptions.create(
+            model="gpt-4o-mini-transcribe", file=f, language="ko")
+    return r.text.strip()
+
+
+async def fake_phone(server: str, barge: bool, opening_only: bool = False) -> int:
     import audioop
     import httpx
     from server.config import ROOT, settings
     out = ROOT / "runtime" / "fake_phone"
     out.mkdir(parents=True, exist_ok=True)
     print(f"\n{G}{B}  SIGHT SOS · 가짜 전화 ⇄ /ws/phone ⇄ 에이전트 B  {D}(발신 없음){X}")
-    texts = QUESTIONS + ([LONG_QUESTION, BARGE] if barge else [])
+    texts = [] if opening_only else QUESTIONS + ([LONG_QUESTION, BARGE] if barge else [])
     audio = dict(zip(texts, await asyncio.gather(*(tts_ulaw(t, out) for t in texts))))
     glasses = {"X-Glasses-Token": settings.GLASSES_TOKEN}
     async with httpx.AsyncClient(timeout=30) as http:
@@ -211,7 +225,15 @@ async def fake_phone(server: str, barge: bool) -> int:
             say(f"{G}✓", f"고지문 첫 음성 {B}{first:.2f}s{X}{D} (start 기준)")
             await ph.wait_quiet()
             results["opening_len_s"] = round(ph.last_voice - first, 1)
-            for q in QUESTIONS:
+            if opening_only:
+                heard = await transcribe_ulaw(bytes(ph.rx), out / f"{data['incident_id']}_opening.wav")
+                results["opening_heard"] = heard
+                flat = heard.replace(" ", "")   # 잘림 확인: 첫 낱말과 마지막 문장이 모두 있어야 한다 (8k 받아쓰기는 낱말을 가끔 틀린다)
+                whole = flat.startswith("안녕하세요") and "실제긴급상황이아닙니다" in flat and "말씀드릴게요" in flat[-12:]
+                results["opening_complete"] = whole
+                say(f"{G}✓" if whole else f"{R}✗", f"고지문 받아쓰기({results['opening_len_s']}s): {heard}")
+                barge = False
+            for q in ([] if opening_only else QUESTIONS):
                 asked = ph.now() + ph.speak(audio[q])
                 while ph.tx:
                     await asyncio.sleep(0.02)
@@ -279,9 +301,10 @@ async def main() -> None:
     p.add_argument("--fake-phone", action="store_true", help="발신 없이 실서버 /ws/phone ⇄ 에이전트 B 점검")
     p.add_argument("--server", default="http://127.0.0.1:8000")
     p.add_argument("--no-barge", action="store_true")
+    p.add_argument("--opening-only", action="store_true", help="고지문만 받고 받아쓰기로 잘림 여부 확인")
     a = p.parse_args()
     if a.fake_phone:
-        sys.exit(await fake_phone(a.server, not a.no_barge))
+        sys.exit(await fake_phone(a.server, not a.no_barge, a.opening_only))
     if a.selftest:
         await selftest(a.port)
         return

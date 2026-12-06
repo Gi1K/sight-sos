@@ -37,7 +37,8 @@ MAX_STREAMS = 2
 MAX_PAYLOAD_B64 = 512
 BARGE_IN_FRAMES = 12        # 240ms 연속 유성
 BARGE_IN_WINDOW_S = 0.45    # 우리 음성이 재생 중이거나 끝난 지 이 시간 안일 때만 끊는다
-OPENING_DELAY_S = 1.5       # 브리지 접속 뒤 고지문 speak까지
+OPENING_DELAY_S = 0.5       # 브리지 접속 뒤 고지문 speak까지 (1.5 → 0.5: 가짜 전화 실측에서 잘림 없이 첫 음성 약 0.8초 빨라짐)
+OPENING_RETRY_S = 1.5       # speak 실패 시 재시도 간격
 OPENING_RETRIES = 3
 OPENING_GUARD_S = 7.0       # 고지문이 나가는 동안은 말 끊기를 하지 않는다
 
@@ -326,7 +327,7 @@ async def _run_bridge(ws: WebSocket, rec: phone_call.CallRecord) -> None:
                 return
             except Exception as e:
                 log.warning("opening speak failed attempt=%d %s", attempt, type(e).__name__)
-                await asyncio.sleep(OPENING_DELAY_S)
+                await asyncio.sleep(OPENING_RETRY_S)
         flow.incident_log("phone_opening_failed", call_id=rec.call_id)
         abort.set()               # 고지 없이 대화하지 않는다 → 소켓을 닫으면 VoiceML이 <Hangup/>으로 넘어간다
 
