@@ -240,6 +240,8 @@ async def start_sos(statement: str | None, trigger: str) -> Incident:
     sent = await hub.send_glasses_json({"type": "capture", "request_id": req, "purpose": "initial"})
     incident_log("capture", request_id=req, purpose="initial", sent=sent)
     _spawn(_capture_timeout(inc), "capture_timeout")
+    if settings.AUTO_CALL:
+        _start_auto_call(inc)
     if not address:
         _spawn(_fill_address_fallback(inc), "address_fallback")
     return inc
@@ -340,11 +342,79 @@ def _observed_sentence(obs) -> str:
     return f"The photo just taken shows {seen}." if _en() else f"방금 찍은 사진에 {seen} 글자가 보였어요."
 
 
+# ───────────── 자동 신고 카운트다운 (AUTO_CALL=1) ─────────────
+_auto: dict = {"incident": None, "task": None, "state": None, "deadline": None}
+
+
+def _start_auto_call(inc: Incident) -> None:
+    _auto.update(incident=inc.incident_id, state="counting", deadline=now_ms() + settings.AUTO_CALL_DELAY_S * 1000)
+    inc.pending_question = "call_consent"  # '지금 걸어' = requestTestCall(true), '취소' = cancelAutoCall
+    incident_log("auto_call_countdown", seconds=settings.AUTO_CALL_DELAY_S)
+    _auto["task"] = _spawn(_auto_call_countdown(inc), "auto_call")
+
+
+def _auto_active(inc: Incident | None) -> bool:
+    return bool(inc and _auto["incident"] == inc.incident_id and _auto["state"] == "counting")
+
+
+async def _auto_call_countdown(inc: Incident) -> None:
+    n = settings.AUTO_CALL_DELAY_S
+    en = _en()
+    await announce(f"I'll place the test report call in {n} seconds. Say cancel if you don't want it." if en
+                   else f"{n}초 뒤 테스트 신고 전화를 걸게요. 원하지 않으면 취소라고 말해 주세요.", priority="INTERRUPT")
+    for left in range(n, 0, -1):
+        if not _auto_active(inc) or state.incident is not inc:
+            return
+        await hub.hud([f"Auto call in {left}s" if en else f"자동 신고 {left}초",
+                       "Say 'cancel'" if en else "취소: '취소'라고 말하기", ""], "warn")
+        await asyncio.sleep(max(0.0, (_auto["deadline"] - (left - 1) * 1000 - now_ms()) / 1000))
+    if not _auto_active(inc) or state.incident is not inc:
+        return
+    _auto["state"] = "fired"
+    incident_log("auto_call_fired")
+    if inc.call.status in ("none",) + _CALL_FAILED:
+        await request_call(True)
+
+
+async def cancel_auto_call() -> dict:
+    inc = state.incident
+    en = _en()
+    if not _auto_active(inc):
+        return {"ok": False, "say": "There's no automatic call counting down." if en else "지금 자동 신고는 진행 중이 아니에요."}
+    _auto["state"] = "cancelled"
+    t = _auto.get("task")
+    if t and t is not asyncio.current_task():
+        t.cancel()
+    if inc.pending_question == "call_consent":
+        inc.pending_question = None
+    incident_log("auto_call_cancelled")
+    await hub.hud(["Auto call cancelled" if en else "자동 신고 취소됨", "", ""], "info")
+    return {"ok": True, "say": "I cancelled the automatic call. Tell me if you want to call." if en
+            else "자동 신고를 취소했어요. 필요하면 전화 걸어 달라고 말해 주세요."}
+
+
+def _auto_status() -> dict:
+    inc = state.incident
+    if not inc or _auto["incident"] != inc.incident_id:
+        return {"state": None, "seconds_left": None}
+    left = max(0, round((_auto["deadline"] - now_ms()) / 1000)) if _auto["state"] == "counting" else None
+    return {"state": _auto["state"], "seconds_left": left}
+
+
 # ───────────── 전화 ─────────────
 async def request_call(consent: bool) -> CallState:
     inc = state.incident
     if not inc:
         return CallState(mode="agora_bridge")
+    if _auto_active(inc):  # 명시적 답이 오면 카운트다운은 끝 (거절=취소, 동의=지금 발신)
+        if not consent:
+            await cancel_auto_call()
+            return inc.call
+        _auto["state"] = "fired"
+        t = _auto.get("task")
+        if t and t is not asyncio.current_task():
+            t.cancel()
+        incident_log("auto_call_fired", reason="wearer_consent")
     if not consent:
         if inc.pending_question == "call_consent":
             inc.pending_question = None
@@ -899,6 +969,7 @@ async def reset_incident() -> dict:
         for t in list(run.speech):
             t.cancel()
     _navigation = None
+    _auto.update(incident=None, task=None, state=None, deadline=None)
     if inc:
         incident_log("reset", call_status=inc.call.status, nav=inc.nav.status)
     state.incident = None
@@ -920,4 +991,5 @@ def status_summary() -> dict:
         "remaining_m": last.remaining_m if last else None,
         "destination": inc.nav.target.name if inc.nav.target else None,
         "pending_question": inc.pending_question,
+        "auto_call": _auto_status(),
     }

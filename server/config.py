@@ -56,6 +56,8 @@ class Settings(BaseSettings):
     PHONE_MODE: str = "agora_bridge"
     NAV_MODE: str = "tmap"
     EVIDENCE_ENABLED: bool = True
+    AUTO_CALL: bool = False          # 1이면 SOS 뒤 카운트다운 후 자동 테스트 신고 (취소 가능)
+    AUTO_CALL_DELAY_S: int = 10
     DEMO_LANG: str = "ko"
     DEBUG_TONE: bool = False
 
@@ -90,7 +92,8 @@ class Settings(BaseSettings):
         """비밀값을 뺀 설정 (/api/state 용)."""
         return {"public_base_url": self.PUBLIC_BASE_URL, "vlm_model": self.VLM_MODEL, "gps_mode": self.GPS_MODE,
                 "glasses_audio": self.GLASSES_AUDIO, "phone_mode": self.PHONE_MODE, "nav_mode": self.NAV_MODE,
-                "evidence_enabled": self.EVIDENCE_ENABLED, "demo_lang": self.DEMO_LANG}
+                "evidence_enabled": self.EVIDENCE_ENABLED, "demo_lang": self.DEMO_LANG,
+                "auto_call": self.AUTO_CALL}
 
 
 settings = Settings()

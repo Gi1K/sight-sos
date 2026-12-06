@@ -204,3 +204,70 @@ async def test_zero_gps_is_ignored(env):
     assert flow.state.last_gps is None
     await flow.on_glasses_message({"type": "gps", "lat": 37.5, "lng": 127.06, "accuracy_m": 5, "ts": 1})
     assert flow.state.last_gps.lat == 37.5
+
+
+async def test_auto_call_countdown_fires_once_and_can_be_cancelled(env, monkeypatch):
+    calls = []
+
+    async def place_call(incident):
+        calls.append(incident.incident_id)
+        return CallState(mode="agora_bridge", status="queued", call_id="c9")
+
+    fake = types.SimpleNamespace(place_call=place_call)
+    monkeypatch.setitem(sys.modules, "server.services.phone_call", fake)
+    monkeypatch.setattr(server.services, "phone_call", fake, raising=False)
+    monkeypatch.setattr(settings, "AUTO_CALL", True)
+    monkeypatch.setattr(settings, "AUTO_CALL_DELAY_S", 2)
+    monkeypatch.setattr(flow, "CAPTURE_TIMEOUT_S", 60)
+
+    inc = await flow.start_sos("누가 따라와요", "voice")
+    await _settle()
+    assert inc.pending_question == "call_consent"
+    assert "2초 뒤 테스트 신고 전화를 걸게요" in env.said[0]
+    assert flow.status_summary()["auto_call"]["state"] == "counting"
+    assert ["자동 신고 2초", "취소: '취소'라고 말하기", ""] in env.huds
+    await asyncio.sleep(2.3)
+    assert calls == [inc.incident_id] and flow._auto_status()["state"] == "fired"
+    await flow.request_call(True)  # 음성 동의가 겹쳐도 다시 걸지 않음
+    await _settle()
+    assert calls == [inc.incident_id]
+
+    await flow.reset_incident()
+    inc2 = await flow.start_sos(None, "key")
+    await _settle()
+    r = await flow.cancel_auto_call()
+    assert r["ok"] and inc2.pending_question is None
+    assert ["자동 신고 취소됨", "", ""] in env.huds
+    await asyncio.sleep(2.3)
+    assert calls == [inc.incident_id]  # 취소 뒤 발신 없음
+    assert (await flow.cancel_auto_call())["ok"] is False
+
+
+async def test_auto_call_wearer_says_now_or_no(env, monkeypatch):
+    calls = []
+
+    async def place_call(incident):
+        calls.append(1)
+        return CallState(mode="agora_bridge", status="queued", call_id="c8")
+
+    fake = types.SimpleNamespace(place_call=place_call)
+    monkeypatch.setitem(sys.modules, "server.services.phone_call", fake)
+    monkeypatch.setattr(server.services, "phone_call", fake, raising=False)
+    monkeypatch.setattr(settings, "AUTO_CALL", True)
+    monkeypatch.setattr(settings, "AUTO_CALL_DELAY_S", 2)
+    inc = await flow.start_sos(None, "key")
+    await flow.request_call(True)  # '지금 걸어'
+    await asyncio.sleep(2.3)
+    assert calls == [1]
+    await flow.reset_incident()
+    await flow.start_sos(None, "key")
+    await flow.request_call(False)  # '하지 마' = 취소
+    await asyncio.sleep(2.3)
+    assert calls == [1]
+
+
+async def test_auto_call_off_by_default_keeps_consent_flow(env):
+    assert settings.AUTO_CALL is False
+    inc = await flow.start_sos(None, "key")
+    await _settle()
+    assert flow._auto_status()["state"] is None and inc.pending_question is None
