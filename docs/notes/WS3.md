@@ -30,7 +30,7 @@
 - "어디예요?" → "지금 테헤란로 88길 10 근처로 보여요. 3초 전 기준이에요." (← 어색함 1)
 - "다친 사람 있어요?" → "다쳤는지는 아직 모르겠어요."
 - "편의점 안이에요?" → "안경으로 찍은 사진에 CU 대치메트로칸점 간판이 보였어요. 가게 안에 있는지는 확인이 안 됐어요."
-- "건물 번호 보여요?" → B가 `requestEvidence(kind=building_number)` 호출 (서버 로그에 한국어 없는 인자 정상 도착). 단 12:26에 ws6 FAKE 통화 시험이 reset→DEMO-004를 만들어 DEMO-003 B는 **인시던트 격리로 ok=false** → "그건 아직 확인이 안 됐어요." (격리는 의도대로)
+- "건물 번호 보여요?" → B가 `requestEvidence(kind=building_number)` 호출 (서버 로그에 인자 {"kind":"building_number"} 정상 도착). 단 12:26에 ws6 FAKE 통화 시험이 reset→DEMO-004를 만들어 DEMO-003 B는 **인시던트 격리로 ok=false** → "그건 아직 확인이 안 됐어요." (격리는 의도대로)
 - "확인됐어요?" → "아직 기다리는 중이에요." (← 어색함 2: 요청이 실패했는데 기다린다고 함)
 - 키 SOS 뒤 음성 `startSOS(userStatement)` → 카드 `user_statement` 반영 확인 (lead 수정 재확인 OK)
 - **발견: browser 모드에는 고지문을 말하는 곳이 없었다** (PSTN은 ws6 `OPENING` speak). → `PHONE_MODE=browser`면 B `greeting_message` = ws6 `OPENING`과 같은 문장 (c68ac77)
