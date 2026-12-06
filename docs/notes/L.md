@@ -93,3 +93,4 @@
 - [결정] '모의 신고' 받아쓰기 오인식: ws3 TTS 지시문 시험 개선 없음(35/48 동일, ballad 더 나쁨) → 지시문·고지문 문장 그대로 유지. 판정은 사람 귀 기준(다음 실통화). 사람이 실제로 잘못 들으면 그때 고지문 변경(계약) 검토
 - [14:2x] DEMO-001(실내 14:21:30) 자동 발신 성공: SOS→5초→발신→ringing→in-progress 14:21:54→completed 14:21:55(1초, normal_clearing) — 통화가 1초라 요약 빈 게 정상. /api/reset(재시작 없음, 안경 연결 유지)
 - [14:26] 실발신 차단: .env PHONE_MODE=browser(PSTN 없음, B만 뜸)로 재시작. AUTO_CALL=1 유지(발신 대신 B만). ws6 PHONE_MODE=sim 커밋 대기 → sim으로 재시작·E2E 예정. 실제 전화 시연 때 PHONE_MODE=agora_bridge로 복귀
+- [역질의 보강] ws3 3c7a689: B는 건물번호·간판·주소판·주변이 정보에 없으면(판독 불가·사진 없음 포함) 먼저 requestEvidence, '확인이 안 됐어요'는 ok=false일 때만. prompt_eval 구판 6/15 실패 재현 → 신판 15/15, 전체 46/46. 프롬프트는 B 생성 때 읽어 재시작 없이 다음 통화부터
