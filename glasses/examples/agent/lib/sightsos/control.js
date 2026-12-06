@@ -148,7 +148,12 @@ export function createControlChannel({
     watchId = geolocation.watchPosition(
       (pos) => {
         const c = pos && pos.coords;
-        if (!c) return;
+        if (!c || (c.latitude === 0 && c.longitude === 0)) {
+          // The glasses can report (0, 0) with 1 m accuracy before the first fix.
+          // Clear the cached fix so reconnect cannot replay an obsolete position.
+          fix = null;
+          return;
+        }
         fix = {
           lat: c.latitude,
           lng: c.longitude,

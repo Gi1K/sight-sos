@@ -376,3 +376,42 @@ test('a socket write failure retains the SOS until the next hello succeeds', () 
   );
   ch.stop();
 });
+
+test('a zero pair is never sent or replayed; either zero coordinate alone and the next fix remain valid', () => {
+  const timers = new FakeTimers();
+  const { FakeWs, sockets } = fakeWsClass();
+  const geo = fakeGeo();
+  const ch = createControlChannel({
+    backendURL: 'https://host',
+    token: 't',
+    WebSocketImpl: FakeWs,
+    geolocation: geo,
+    timers,
+  });
+  ch.start();
+  sockets[0].open();
+  geo.emit(0, 0, 1, 100);
+  timers.advance(1000);
+  assert.equal(ch.lastFix, null);
+  geo.emit(0, 127, 1, 200);
+  timers.advance(1000);
+  geo.emit(0, 0, 1, 300);
+  sockets[0].drop();
+  timers.advance(1000);
+  sockets[1].open();
+  timers.advance(1000);
+  geo.emit(37.5, 0, 5, 400);
+  timers.advance(1000);
+  geo.emit(37.5, 127.06, 5, 500);
+  timers.advance(1000);
+  const sent = sockets.flatMap((s) => s.sent).filter((m) => m.type === 'gps');
+  assert.deepEqual(
+    sent.map((m) => [m.lat, m.lng, m.ts]),
+    [
+      [0, 127, 200],
+      [37.5, 0, 400],
+      [37.5, 127.06, 500],
+    ],
+  );
+  ch.stop();
+});
