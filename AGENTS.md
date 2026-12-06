@@ -32,7 +32,9 @@
 
 ## 실행 환경
 - Python 3.12 + uv: `uv sync`, `uv run ...`. Node 22+ (주최 레시피·안경 앱).
-- 서버는 `server` 패널에서 `lead`가 관리한다: `uv run uvicorn server.app:app --host 0.0.0.0 --port 8000` (**워커 1개**. Agora SDK는 프로세스당 서비스 1개).
+- 서버는 `server` 패널에서 `lead`가 관리한다: `uv run uvicorn server.app:app --host 127.0.0.1 --port 8000` (**워커 1개**. Agora SDK는 프로세스당 서비스 1개).
+- **`--reload` 금지, `0.0.0.0` 금지.** Agora 네이티브 SDK를 띄운 Python 프로세스는 정리(`release`) 없이 끝나면 `abort`로 죽고 macOS가 "Python이 예기치 않게 종료됨" 창을 띄운다 (12/6 12:06–12:08에 9번). 외부 접속은 전부 ngrok이 받으니 127.0.0.1이면 충분하다. 테스트·스크립트의 서버도 127.0.0.1에만 연다.
+- 테스트에서 실제 Agora SDK(`AgoraService`)를 띄우지 않는다 — 가짜로 대신한다. 실제 SDK가 필요한 스모크는 끝에 반드시 연결·서비스를 `release()`한다.
 - 내 검증은 `uv run pytest tests/test_<내 모듈>.py` 또는 `scripts/` 스모크로 한다. 서버 재시작이 필요하면 보고에 적는다.
 - 확인되지 않은 API 동작은 추측하지 말고 작은 실험으로 확인한 뒤 `docs/notes/`에 남긴다.
 - 예비안 스위치(`GPS_MODE`, `GLASSES_AUDIO`, `PHONE_MODE`, `NAV_MODE`, `VLM_MODEL`, `EVIDENCE_ENABLED`)는 **코드 수정 없이 `.env`만으로** 전환되게 만든다.
