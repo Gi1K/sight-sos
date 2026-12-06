@@ -1,0 +1,20 @@
+{
+  "request_id": "addr_number_hidden",
+  "captured_at": 0,
+  "source": "fixture",
+  "purpose": "evidence",
+  "texts": [
+    {
+      "text": "테헤란로88길",
+      "confidence": "high"
+    },
+    {
+      "text": "Teheran-ro 88-gil",
+      "confidence": "high"
+    }
+  ],
+  "summary": "테헤란로88길 Teheran-ro 88-gil",
+  "readable": true,
+  "model": "gpt-6-luna",
+  "latency_ms": 2193
+}

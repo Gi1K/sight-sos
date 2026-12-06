@@ -24,6 +24,16 @@ def sanitize(text: str, max_len: int = 60) -> str:
     return " ".join(text.split())[:max(0, min(max_len, 60))].rstrip()
 
 
+def evidence_building_number(obs: VisualObservation | None) -> str | None:
+    """Read the building number placed first after checking it against the evidence OCR."""
+    if obs is None or not obs.readable or obs.purpose != "evidence" or not obs.texts:
+        return None
+    first = obs.texts[0]
+    if first.confidence != "low" and re.fullmatch(r"[0-9]{1,5}(?:-[0-9]{1,5})?", first.text):
+        return first.text
+    return None
+
+
 def _compact(text: str) -> str:
     return re.sub(r"[\s-]+", "", text).casefold()
 

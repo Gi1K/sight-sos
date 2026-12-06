@@ -1,3 +1,4 @@
+from pathlib import Path
 from unittest.mock import AsyncMock
 
 import pytest
@@ -5,6 +6,8 @@ import pytest
 from server.core import flow
 from server.core.models import CallState, EvidenceRequest, Facility, GpsFix, Incident, SituationCard, VisualObservation
 from server.services import vlm
+
+FIXTURES = Path(__file__).resolve().parents[1] / "data" / "fixtures"
 
 
 @pytest.fixture
@@ -23,15 +26,20 @@ def photo_flow(monkeypatch):
     monkeypatch.setattr(flow, "incident_log", lambda *args, **kwargs: None)
     monkeypatch.setattr(flow.hub, "hud", AsyncMock())
     monkeypatch.setattr(flow, "announce", AsyncMock())
-    monkeypatch.setattr(flow, "tell_agent_b", AsyncMock())
+    monkeypatch.setattr(flow, "tell_agent_b", AsyncMock(return_value=True))
 
     async def analyze(path, request_id, captured_at, source, purpose):
+        assert path == "test.jpg"
+        if request_id in ("addr_oblique", "addr_number_hidden"):
+            fixed = VisualObservation.model_validate_json(
+                (FIXTURES / f"vlm_gpt-6-luna_{request_id}.json").read_text(encoding="utf-8")
+            )
+            return fixed.model_copy(update={"captured_at": captured_at, "source": source, "purpose": purpose})
         labels = {
             "first": ["CU", "대치메트로칸점"],
             "manual": ["세븐일레븐", "메트로광장점"],
-            "fresh": ["10", "테헤란로88길"],
+            "road_plus_unclassified_number": ["테헤란로88길", "88"],
         }.get(request_id, [])
-        assert path == "test.jpg"
         return VisualObservation(
             request_id=request_id, captured_at=captured_at, source=source, purpose=purpose,
             texts=[{"text": label, "confidence": "high"} for label in labels],
@@ -75,8 +83,10 @@ async def test_late_initial_photo_does_not_repeat_existing_consent_question(phot
 
 
 @pytest.mark.parametrize("photo_id, outcome, expected_text", [
-    ("fresh", "answered", "10"),
-    ("unreadable", "failed", "사진으로는 확인이 안 돼요."),
+    ("addr_oblique", "answered", "건물번호 10"),
+    ("addr_number_hidden", "failed", "건물번호를 확인할 수 없어요"),
+    ("road_plus_unclassified_number", "failed", "건물번호를 확인할 수 없어요"),
+    ("unreadable", "failed", "건물번호를 확인할 수 없어요"),
 ])
 async def test_evidence_reports_only_the_associated_photo(photo_flow, photo_id, outcome, expected_text):
     inc, fix = photo_flow
@@ -91,11 +101,16 @@ async def test_evidence_reports_only_the_associated_photo(photo_flow, photo_id, 
     await flow.on_photo(photo_id, "test.jpg", fix.ts + 2, "rokid_camera")
     assert inc.card.session_version == 3 and inc.capture_status == "pending"
     assert inc.card.visual.request_id == photo_id and inc.card.visual.purpose == "evidence"
+    if photo_id == "addr_number_hidden":
+        assert inc.card.visual.readable and inc.card.visual.texts[0].text == "테헤란로88길"
     assert evidence.status == outcome
+    assert evidence.card_version == inc.card.session_version
     flow.tell_agent_b.assert_awaited_once()
     incident_id, sentence = flow.tell_agent_b.await_args.args
     assert incident_id == inc.incident_id and "세븐일레븐" not in sentence
     assert expected_text in sentence
+    assert "88" not in sentence
+    assert evidence.reply_text == sentence and evidence.reply_sent_at is not None
 
 
 async def test_expired_evidence_upload_does_not_update_card(photo_flow):

@@ -29,8 +29,9 @@ PROMPT = (
     "- 읽을 수 있는 간판·표지가 없으면 readable=false, summary='판독 불가'."
 )
 EVIDENCE_PROMPT = (
-    " 건물번호와 간판의 숫자를 특히 확인하라. 건물번호가 분명히 읽히면 다른 숫자와 구분하고 "
-    "첫 texts 항목에 보이는 번호만 적어라. 전화번호나 다른 숫자를 건물번호로 해석하지 마라."
+    " 건물번호가 분명히 보이면 building_number에 보이는 번호만 적고 texts에도 그 번호를 독립 항목으로 적어라. "
+    "건물번호가 가려지거나 안 보이면 building_number는 null이다. 도로명의 숫자, 전화번호와 다른 숫자는 "
+    "건물번호가 아니다. 읽히는 도로명과 그 밖의 간판 글자는 그대로 적어라."
 )
 SCHEMA = {
     "type": "object",
@@ -53,6 +54,12 @@ SCHEMA = {
         "readable": {"type": "boolean"},
     },
 }
+EVIDENCE_SCHEMA = {
+    **SCHEMA,
+    "required": [*SCHEMA["required"], "building_number"],
+    "properties": {**SCHEMA["properties"], "building_number": {"type": ["string", "null"]}},
+}
+_STANDALONE_NUMBER = re.compile(r"[0-9]{1,5}(?:-[0-9]{1,5})?")
 _BRANDS = {
     re.sub(r"[ -]+", "", alias).casefold() for aliases in BRAND_ALIASES for alias in aliases
 }
@@ -63,6 +70,7 @@ class _OcrResult(BaseModel):
     texts: list[OcrText]
     summary: str
     readable: bool
+    building_number: str | None = None
 
 
 def _data_url(path: Path) -> str:
@@ -74,7 +82,20 @@ def _data_url(path: Path) -> str:
             return "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
 
 
-def _parse_result(output: str) -> _OcrResult:
+def _place_building_number(texts: list[OcrText], number: str | None) -> list[OcrText]:
+    # A free-standing number can be part of another sign. Only promote a number
+    # explicitly identified by the model and present in its visible OCR text.
+    details = [item for item in texts if not _STANDALONE_NUMBER.fullmatch(item.text)]
+    if number is None or not _STANDALONE_NUMBER.fullmatch(number):
+        return details
+    token = re.compile(rf"(?:^|(?:로|길) +){re.escape(number)}$")
+    for item in texts:
+        if item.confidence != "low" and token.search(item.text):
+            return [OcrText(text=number, confidence=item.confidence), *details][:5]
+    return details
+
+
+def _parse_result(output: str, purpose: str = "initial") -> _OcrResult:
     result = _OcrResult.model_validate_json(output, strict=True)
     texts = []
     for raw in result.texts:
@@ -83,18 +104,22 @@ def _parse_result(output: str) -> _OcrResult:
             texts.append(OcrText(text=label, confidence=raw.confidence))
         if len(texts) == 5:
             break
+    if purpose == "evidence":
+        texts = _place_building_number(texts, result.building_number)
 
     # A lone convenience-store logo cannot identify the branch of a covered sign.
     readable = result.readable and any(
         item.confidence != "low" and re.sub(r"[ -]+", "", item.text).casefold() not in _BRANDS
         for item in texts
     )
-    summary = (sanitize(result.summary) or sanitize(" ".join(item.text for item in texts))) if readable else "판독 불가"
-    return _OcrResult(texts=texts, summary=summary, readable=readable)
+    visible = sanitize(" ".join(item.text for item in texts))
+    summary = visible if purpose == "evidence" else sanitize(result.summary) or visible
+    return _OcrResult(texts=texts, summary=summary if readable else "판독 불가", readable=readable)
 
 
 async def _ask(model: str, image_url: str, purpose: str) -> _OcrResult:
     prompt = PROMPT + (EVIDENCE_PROMPT if purpose == "evidence" else "")
+    schema = EVIDENCE_SCHEMA if purpose == "evidence" else SCHEMA
     body = {
         "model": model,
         "reasoning": {"effort": REASONING_EFFORT[model]},
@@ -102,7 +127,7 @@ async def _ask(model: str, image_url: str, purpose: str) -> _OcrResult:
             {"type": "input_text", "text": prompt},
             {"type": "input_image", "image_url": image_url, "detail": "high"},
         ]}],
-        "text": {"format": {"type": "json_schema", "name": "sign_ocr", "schema": SCHEMA, "strict": True}},
+        "text": {"format": {"type": "json_schema", "name": "sign_ocr", "schema": schema, "strict": True}},
     }
     headers = {"Authorization": f"Bearer {settings.OPENAI_API_KEY}"}
     async with httpx.AsyncClient(timeout=TIMEOUT_S) as client:
@@ -115,7 +140,7 @@ async def _ask(model: str, image_url: str, purpose: str) -> _OcrResult:
     for item in payload.get("output", []):
         for content in item.get("content", []):
             if content.get("type") == "output_text":
-                return _parse_result(content["text"])
+                return _parse_result(content["text"], purpose)
     raise ValueError("missing structured response")
 
 
