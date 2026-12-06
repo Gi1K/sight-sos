@@ -6,10 +6,10 @@
 | F1 `koreaaitel.py` (`create_call`·`get_call`·`verify_signature`) | ✅ Node `verifyForm`과 같은 입력 → 같은 값 (테스트에 Node 결과 고정) |
 | F2 `phone_call.place_call` (allowlist 첫 번호·중복 방지·`PHONE_MODE`) | ✅ |
 | F3 `/phone/voiceml`, `/phone/status` | ✅ 실서버 + ngrok 경유 무발신 점검 통과 |
-| F4 `/ws/phone` (160바이트 송신·지터 버퍼·640 push는 ws2 브리지가) | ✅ 가짜 브리지 테스트. **실통화 미확인** |
-| F5 `scripts/smoke_call.py --mode say\|echo\|bridge` | ✅ 작성. **실통화는 사람이 테스트폰 준비됐다고 할 때** |
+| F4 `/ws/phone` (160바이트 송신·지터 버퍼·640 push는 ws2 브리지가) | ✅ 실통화 90초 확인 (12:55) |
+| F5 `scripts/smoke_call.py --mode say\|echo\|bridge` | ✅ say·bridge 실통화 1통씩 성공 (echo는 실통화로 안 해 봄) |
 | F6 말 끊기(`clear`) | ✅ 구현·테스트. 실통화에서 B 끼어들기와 맞는지 미확인 |
-| F7 녹음 끄는 옵션 | ✅ `Record:false` 기본 적용 (실통화 응답 `recording`으로 확인 예정) |
+| F7 녹음 끄는 옵션 | ✅ `Record:false` 적용, 실통화 2통 모두 `recording=False` |
 | F8 통화 종료 요약 | lead가 `on_call_status(completed)`에서 이미 말함 → 중복 방지로 내 쪽 발화 없음. 문장만 `phone_call.summary_for_wearer` |
 
 확인: `uv run pytest tests/test_phone.py` → 31 passed (전체 174 passed).
@@ -102,5 +102,19 @@ uv run python scripts/smoke_call.py --mode bridge
 - `/phone/voiceml`: 받은 지 0.2초 뒤 요청, 서명 통과(`?mode=say` 쿼리 포함 URL), `Direction=outbound`, `CallStatus=in-progress` → 고지문 `<Say>` + `<Hangup/>`.
 - 고지문이 실제로 들렸는지는 수신자(사람) 확인 필요 — 서버에서는 통화 10초·정상 종료까지만 보인다.
 
-### 2통째 — `--mode bridge` (G3)
-(1통째 종료 30초 뒤 + ws7 '준비' 신호 뒤에 발신 — 결과를 여기에)
+### 2통째 — `smoke_call.py --mode bridge` (G3 + G4 역질의, 12:55:41 발신, 인시던트 DEMO-002 = ws7이 만든 SOS·CU 카드)
+- createCall 201, **`recording=False`**. 상태 흐름: `initiated` 0s → `ringing` +2.1s → `in-progress` +8.1s(받음) → `completed` +98.4s, `normal_clearing`, **통화 90초**. 콜백·voiceml 서명 모두 통과.
+- Stream: 받은 지 0.8초 뒤 `start` 검증 통과 → 고지문 `speak` 1번에 성공(+2.0s) → **첫 음성 송신은 Stream 시작 3.64초 뒤 = 전화를 받은 지 약 4.4초 뒤**. 수신 4,481 / 송신 2,552 프레임(51초 분량), 전부 160바이트.
+- 브리지: 유실 0(`dropped_in` 0), 큐 대기 최대 5ms, 에이전트 프레임 최대 간격 284ms, 재생 대기열 최대 **10.7초**(B 음성이 실시간보다 빨리 옴 — 가짜 전화 때와 같은 현상). 말 끊기 `clear` 0회 (상대가 B 말 도중에 끼어든 적이 없었거나 조건에 안 걸림 — 수신자에게 확인 필요).
+- 대화 (B 이력 그대로):
+  - B "안녕하세요. 해커톤 모의 신고입니다. 실제 긴급상황이 아닙니다. 궁금한 거 물어보시면 확인된 것만 말씀드릴게요." ← **첫 문장 고지 OK**
+  - "무슨 일이세요?" → "누가 계속 따라오는 것 같다는 분을 대신해서 연락드렸어요. 지금 테헤란로 88길 10 근처로 보여요."
+  - "지금 정확히 어디예요?" → (`getLatestSituation`) "지금 테헤란로 88길 10 근처에 있는 걸로 보여요. 안경으로 찍힌 사진에 CU, 대치메트로칸점 간판이 보였어요."
+  - "다친 데는 있어요?" → "다친 데가 있는지는 아직 모르겠어요."
+  - **"건물 번호 같은 거 보여요?" → (`requestEvidence(building_number)`) "안경 사진에선 건물 번호는 아직 안 보였어요. 잠깐만요, 본인한테 확인해 볼게요." → 2.8초 뒤 서버 `tell_agent_b` → B "방금 찍은 사진에 건물번호 10이라고 적혀 있어요."** ← G4 역질의가 실통화에서 끝까지 동작 (A 동의·촬영은 ws7 가짜 안경)
+- **판정 재료**: G3 기준(고지문 + 자유 질문 3개에 카드 사실·미확인으로 답) 충족, G4 역질의 1회 충족. 최종 판정은 lead, 음질·끊김은 수신자 귀로 확인.
+- 고칠 점 (ws3에 전달):
+  - ASR 단어 목록이 상대 발화에 섞여 인식됨: "편의점, 안심지킴이집, 테헤란로, 대치동, 다쳤어요, 위치, 경찰, 건물번호, 간판, 주변어...다 나간 사람 다친 데는 있어요?" (B의 답은 맞았음)
+  - 마지막에 "그리고" → "더 궁금한 게 있으면 말씀해 주세요." — 상담원 맺음말 느낌
+  - "CU, 대치메트로칸점"처럼 쉼표에서 끊어 읽음
+- 내 쪽 개선 후보: 전화를 받고 첫 음성까지 4.4초가 조용하다. 고지문 `speak` 전 대기(`OPENING_DELAY_S` 1.5초)를 줄이면 1초쯤 당길 수 있다 — 가짜 전화로 먼저 확인해야 해서 지금은 그대로 둠.
