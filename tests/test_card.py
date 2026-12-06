@@ -109,17 +109,20 @@ def test_partial_ocr_evidence_and_summary_cannot_complete_a_match():
     assert match_registry(obs, FIX, FACILITIES) is None
 
 
-@pytest.mark.parametrize("labels", [("세븐일레븐", "메트로광장점"), ("세븐일레븐 메트로광장점",)])
-def test_registry_miss_keeps_only_observed_brand_in_card_and_speech(labels):
-    obs = _ocr(*labels).model_copy(update={"summary": "세븐일레븐 메트로광장점"})
+@pytest.mark.parametrize("branch", ["메트로광장점", "메트로큰점"])
+@pytest.mark.parametrize("split_label", [True, False])
+def test_registry_miss_keeps_only_observed_brand_in_card_and_speech(branch, split_label):
+    sign = f"세븐일레븐 {branch}"
+    labels = ("세븐일레븐", branch) if split_label else (sign,)
+    obs = _ocr(*labels).model_copy(update={"summary": sign})
     card = apply_observation(_card(), obs, FIX, FACILITIES)
     assert card.official_registry_match is None
     assert card.visual.readable and [item.text for item in card.visual.texts] == ["세븐일레븐"]
     assert card.visual.summary == "세븐일레븐 · 지점명 미확인"
     assert card.visual_history == [card.visual]
     assert "세븐일레븐" in card_summary_for_wearer(card, "ko")
-    assert "광장점" not in card_summary_for_wearer(card, "ko")
-    assert "광장점" not in card_to_prompt_block(card, "ko", CAPTURED_AT)
+    assert branch not in card_summary_for_wearer(card, "ko")
+    assert branch not in card_to_prompt_block(card, "ko", CAPTURED_AT)
 
 
 @pytest.mark.parametrize("fix, facilities", [(None, FACILITIES), (FIX, [])])
