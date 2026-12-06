@@ -92,4 +92,4 @@ WS3의 한국어 설정에서 ASR `ko-KR`과 인사말 “안녕하세요, 곁�
 2. **A6**는 모의 상태 프레임으로 연결 중·연결됨·실패·종료 각 문구를 읽는다. 역질의에서 “건물번호 확인 / 찍어도 될까요?”를 읽고, 거절 뒤 질문이 사라지는지 확인한다. 실제 훈련 통화가 필요한 G4는 사람의 실통화 시작 신호에 따른다.
 3. **A7**은 lead가 `GLASSES_AUDIO=bridge`, `DEBUG_TONE=1`을 적용한 차례에 확인한다. 앱을 열어 1초 시험음을 듣고 **마이크 켜기**를 누른 뒤 “지금 들려요?”라고 묻는다. 서버의 `mic_frames`·`mic_dropped`와 착용자의 답변 청취, 말끝·메아리·지연을 기록한다. 마이크를 끄고 다시 켠 뒤, 앱을 닫고 녹음·재생이 함께 끝나는지 확인한다. 공용 서버 리셋 및 모드 복원은 lead의 지정 순서를 따른다.
 
-**실기기용 빌드 출처** — 앱 이름·설명이 반영된 `a23b575`의 Git 아카이브에서 `glasses/sight-sos-a6-a7.aix`를 다시 패키징했다. 이 커밋은 A6/A7 구현 `341a515`를 포함한다. `aix show`에서 `agentName=SIGHT SOS`와 등록된 한국어 `agentDesc`를 확인했다. 파일은 477,291바이트, SHA-256은 `53c5beb46abbce67eb9ff8c255566a80991b15cbdb55b9b74ee3d5814d66c71f`이다.
+**Studio 업로드용 A6/A7 빌드** — `99b7d8f`의 Git 아카이브에서 `glasses/sight-sos-a6-a7.aix`를 패키징했다. `aix show`에서 `agentName=SIGHT SOS`와 한국어 `agentDesc`를 확인했다. 패키지 안의 설정과 문구 모듈을 함께 실행해 `provider=sight-sos`, 화면 이름 `SIGHT SOS`, 시작 버튼 `대화 시작`을 확인했다. 파일은 477,296바이트, SHA-256은 `f1f1e71552517bce55ea4cfe5dc2858aa87492dee29cc9aeaf598139b66d327d`이다. 실기기에는 같은 계정의 Studio에서 이 파일을 올린 뒤 Hi Rokid 앱 탭에서 동기화한다.
