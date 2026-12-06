@@ -132,9 +132,18 @@ async def smoke(mode: str = "say", x_tool_secret: str | None = Header(default=No
         except kat.KatError as e:
             return {"ok": False, "error": e.cause}
         return {"ok": True, "mode": mode, "call_id": rec.call_id, "status": rec.status}
-    if mode != "bridge":
+    if mode not in ("bridge", "fake"):
         raise HTTPException(status_code=400)
     inc = state.incident or await flow.start_sos("누가 따라오는 것 같아요", "manual")
+    if mode == "fake":            # 발신 없음: B만 띄우고 가짜 통화 기록을 심는다
+        try:
+            rec = await phone_call.place_fake(inc)
+        except Exception as e:
+            log.exception("place_fake failed")
+            return {"ok": False, "error": f"agent_b_start_failed:{type(e).__name__}"}
+        await flow.on_call_status(rec.call_id, "in-progress", None)
+        return {"ok": True, "mode": "fake", "incident_id": inc.incident_id, "call_id": rec.call_id,
+                "token": phone_call.issue_token(rec), "account_id": settings.KAT_ACCOUNT_ID}
     result = await phone_call.place_call(inc)
     if result.call_id or result.status == "failed":
         await flow.on_call_status(result.call_id or "none", result.status, result.hangup_cause)
@@ -358,6 +367,8 @@ async def _run_bridge(ws: WebSocket, rec: phone_call.CallRecord) -> None:
         await _save_history(agents, rec)
         await phone_call.finish(rec)
         await _close(ws)
+        if rec.fake and state.incident and state.incident.incident_id == rec.incident_id:
+            await flow.on_call_status(rec.call_id, "completed", "fake_stream_end")  # 실통화는 StatusCallback이 한다
 
 
 async def _save_history(agents, rec: phone_call.CallRecord) -> None:

@@ -422,3 +422,17 @@ def test_echo_stream(client, env):
         assert json.loads(ws.receive_text()) == {"event": "media", "media": {"payload": LOUD}}
         ws.send_text(json.dumps({"event": "stop"}))
     assert env.manager.opened == []
+
+
+def test_fake_mode_never_dials_but_bridges(client, env):
+    """mode=fake: 한국AI통신을 부르지 않고 B와 통화 기록만 만든다 (가짜 전화 스트림 점검용)."""
+    r = client.post("/phone/smoke?mode=fake", headers={"X-Tool-Secret": "tool"}).json()
+    assert r["ok"] and r["call_id"].startswith("FAKE-") and r["account_id"] == ACCOUNT
+    assert env.created == [] and env.agents.started == [r["incident_id"]]
+    assert state.incident.call.status == "in-progress"
+    with client.websocket_connect("/ws/phone") as ws:
+        ws.send_text(start_event(r["call_id"], r["token"]))
+        assert json.loads(ws.receive_text())["event"] == "media"
+        ws.send_text(json.dumps({"event": "stop"}))
+        assert wait_for(lambda: state.incident.call.status == "completed")
+    assert env.agents.left == ["agent-b-1"] and env.created == []

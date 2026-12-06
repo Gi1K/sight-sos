@@ -40,6 +40,7 @@ class CallRecord:
     created: float = field(default_factory=time.monotonic)
     stream_started: bool = False
     finished: bool = False
+    fake: bool = False                # 발신 없는 점검용 (가짜 전화 스트림)
 
 
 _calls: dict[str, CallRecord] = {}
@@ -170,6 +171,16 @@ async def place_smoke(kind: str) -> CallRecord:
     if not call_id:
         raise kat.KatError(502, {"code": "no_call_id"})
     rec = _calls[call_id] = CallRecord(call_id=call_id, kind=kind, status=data.get("status") or "queued")
+    return rec
+
+
+async def place_fake(incident: Incident) -> CallRecord:
+    """발신 없이 에이전트 B만 띄우고 가짜 통화 기록을 심는다 (가짜 전화 스트림 점검용). 한국AI통신은 부르지 않는다."""
+    agent_b_id = await _agents().start_agent_b(incident)
+    call_id = f"FAKE-{secrets.token_hex(6)}"
+    rec = _calls[call_id] = CallRecord(call_id=call_id, kind="bridge", incident_id=incident.incident_id,
+                                       seq=incident.seq, agent_b_id=agent_b_id, status="in-progress", fake=True)
+    log.info("fake call registered incident=%s call=%s", incident.incident_id, call_id)
     return rec
 
 
