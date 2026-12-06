@@ -486,3 +486,83 @@ async def test_auto_demo_refuses_real_phone_before_reset(monkeypatch):
     monkeypatch.setattr(auto_demo.Scenario, "state", real_phone)
     with pytest.raises(RuntimeError, match="sim"):
         await auto_demo.main(use_open_screen=True)
+
+
+@pytest.mark.parametrize(("connected", "a_id", "message"), [
+    (False, None, "실안경을 연결"),
+    (True, None, "음성 세션"),
+])
+async def test_physical_demo_requires_device_and_voice_before_reset(monkeypatch, connected, a_id, message):
+    from scripts import auto_demo
+
+    async def state(_):
+        return {
+            "settings": {"phone_mode": "sim", "auto_call": True, "evidence_enabled": True,
+                         "dispatch_relay": True, "gps_mode": "live", "nav_mode": "tmap"},
+            "glasses_connected": connected, "agent_a": {"id": a_id},
+        }
+
+    monkeypatch.setattr(auto_demo.Scenario, "state", state)
+    with pytest.raises(RuntimeError, match=message):
+        await auto_demo.main(False, real_glasses=True)
+
+
+async def test_physical_demo_routes_say_and_both_capture_ids(monkeypatch, tmp_path):
+    from pathlib import Path
+    from unittest.mock import AsyncMock
+    from scripts import auto_demo
+    from server.app import app
+    from server.core import flow
+
+    monkeypatch.setattr(auto_demo, "DIR", tmp_path)
+    monkeypatch.setattr(flow.settings, "GLASSES_TOKEN", TOKEN)
+    monkeypatch.setattr(flow.settings, "TOOL_SECRET", SECRET)
+    monkeypatch.setattr(flow.state, "glasses_connected", True)
+    monkeypatch.setattr(flow.state, "agent_a_id", "glasses-a")
+    monkeypatch.setattr(flow, "_navigation", None)
+    monkeypatch.setattr(flow, "demo", {"gps_override": False})
+    monkeypatch.setattr(flow, "on_photo", AsyncMock())
+    monkeypatch.setattr(auto_demo.agora_agents, "speak", AsyncMock())
+    incident = Incident(incident_id="DEMO-001", seq=1, started_at=1, trigger="voice", capture_request_id="cu-id",
+                        call=CallState(mode="browser"), card=SituationCard(incident_id="DEMO-001", updated_at=1, created_at=1))
+    flow.state.incident = incident
+    journal = auto_demo.Journal(real_glasses=True)
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://localhost",
+                                 headers={"X-Tool-Secret": SECRET}) as client:
+        scene = auto_demo.Scenario(client)
+        await auto_demo.send_position(None, scene, *auto_demo.ORIGIN)
+        assert flow.demo["gps_override"] and flow.state.last_gps.source == "simulated_gps"
+        camera = asyncio.create_task(auto_demo.watch_captures(scene, incident.incident_id))
+        try:
+            async with asyncio.timeout(2):
+                while flow.on_photo.await_count != 1:
+                    await asyncio.sleep(.02)
+            request = EvidenceRequest(request_id="b-question", kind="building_number", asked_at=1, status="asked_wearer")
+            incident.evidence.append(request)
+            await auto_demo.wearer_tool(scene, journal, "answerEvidenceRequest", consent=True)
+            async with asyncio.timeout(2):
+                while flow.on_photo.await_count < 2:
+                    await asyncio.sleep(.02)
+            await asyncio.sleep(.15)
+            photos = [(a.args[0], Path(a.args[1]).name, a.args[3]) for a in flow.on_photo.await_args_list]
+            assert photos == [("cu-id", "sign_cu.png", "fixture"),
+                              (request.observation_request_id, "sign_addr.png", "fixture")]
+            assert auto_demo.agora_agents.speak.await_count == 1
+            who, text = auto_demo.agora_agents.speak.await_args.args
+            assert who == "glasses-a" and text
+            assert not journal.events and not journal.glasses_captions
+            narration = auto_demo.Narration(journal, flow.LOG_DIR / "DEMO-001.jsonl", 0, scene)
+            narration.log_updates()
+            assert journal.glasses_captions == [text]
+            journal.add("wearer", "도착했어")
+            assert [e["role"] for e in journal.events] == ["wearer"]
+            assert journal.events[0]["glasses_captions"] == [text]
+            flow.state.glasses_connected = False
+            with pytest.raises(RuntimeError, match="연결이 끊겼습니다"):
+                await asyncio.wait_for(camera, 1)
+        finally:
+            camera.cancel()
+            await asyncio.gather(camera, return_exceptions=True)
+            await auto_demo.demo_input(client, "stop")
+            await flow.reset_incident()
+        assert not flow.demo["gps_override"]

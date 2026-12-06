@@ -36,9 +36,11 @@ TARGET = "f_be5ce8e4"  # 세븐일레븐 대치으뜸점
 
 
 class Journal:
-    def __init__(self):
+    def __init__(self, *, real_glasses=False):
         self.id = uuid.uuid4().hex
+        self.real_glasses = real_glasses
         self.events = []
+        self.glasses_captions = []
         self.write(True)
 
     def write(self, active):
@@ -48,10 +50,22 @@ class Journal:
 
     def add(self, role, text):
         # Keep long replies in word order; every field follows the contract's 60-character limit.
+        caption = []
         for part in re.findall(r".{1,60}(?:\s+|$)|.{1,60}", " ".join(str(text).split())):
             clean = sanitize(part)
             if clean:
-                self.events.append({"seq": len(self.events) + 1, "role": role, "text": clean})
+                if self.real_glasses and role == "a":
+                    caption.append(clean)
+                    continue
+                event = {"seq": len(self.events) + 1, "role": role, "text": clean}
+                if self.real_glasses:
+                    event["glasses"] = True
+                    # Native captions stay outside the Mac audio queue, including on older open screens.
+                    if not self.events:
+                        event["glasses_captions"] = self.glasses_captions
+                self.events.append(event)
+        if caption:
+            self.glasses_captions.append(" ".join(caption))
         self.write(True)
         return len(self.events)
 
@@ -170,7 +184,52 @@ class Narration:
             await asyncio.sleep(0.18)
 
 
-async def walk(g, scene):
+async def demo_input(http, route, **body):
+    response = await http.post(
+        f"/api/demo/{route}", json=body, headers={"X-Glasses-Token": settings.GLASSES_TOKEN}
+    )
+    response.raise_for_status()
+    result = response.json()
+    if result.get("ok") is not True:
+        raise RuntimeError(f"/api/demo/{route} 거절")
+    return result
+
+
+async def watch_captures(scene, expected_id):
+    """The physical glasses keep their socket. Use the capture IDs published by the flow."""
+    submitted = set()
+    while True:
+        state = await scene.state()
+        if not state.get("glasses_connected"):
+            raise RuntimeError("실안경 연결이 끊겼습니다.")
+        incident = state.get("incident")
+        if incident:
+            if incident["incident_id"] != expected_id:
+                raise RuntimeError("실안경 시연 중 인시던트가 바뀌었습니다.")
+            pending = []
+            if incident["capture_status"] == "pending":
+                pending.append((incident.get("capture_request_id"), "cu"))
+            pending.extend(
+                (e.get("observation_request_id"), "addr")
+                for e in incident["evidence"]
+                if e["status"] == "capturing"
+            )
+            for request_id, which in pending:
+                if request_id and request_id not in submitted:
+                    await demo_input(scene.http, "photo", request_id=request_id, which=which)
+                    submitted.add(request_id)
+        await asyncio.sleep(0.1)
+
+
+async def send_position(glasses, scene, lat, lng):
+    if glasses is None:
+        await demo_input(scene.http, "gps", lat=lat, lng=lng, accuracy_m=8)
+    else:
+        glasses.lat, glasses.lng = lat, lng
+        await glasses.send_fix()
+
+
+async def walk(glasses, scene):
     async with asyncio.timeout(14):
         while True:
             result = (await scene.http.get("/api/nav/route")).raise_for_status().json()
@@ -194,8 +253,7 @@ async def walk(g, scene):
         if haversine_m(lat, lng, points[-1][1], points[-1][0]) < 40:
             async with asyncio.timeout(45):
                 await scene.until(lambda i: bool(i["call"].get("dispatch_ack_at")))
-        g.lat, g.lng = lat, lng
-        await g.send_fix()
+        await send_position(glasses, scene, lat, lng)
 
 
 async def wearer_tool(scene, voice, name, **arguments):
@@ -204,14 +262,19 @@ async def wearer_tool(scene, voice, name, **arguments):
     result = response.json()
     if result.get("ok") is not True:
         raise RuntimeError(f"{name} 거절")
-    if result.get("say"):
+    if result.get("say") and voice.real_glasses:
+        # demo/say calls announce, whose log supplies the caption exactly once.
+        spoken = await demo_input(scene.http, "say", text=result["say"])
+        if not spoken.get("agent_a"):
+            raise RuntimeError("실안경 에이전트 A의 음성 세션이 없습니다.")
+    elif result.get("say"):
         voice.add("a", result["say"])
 
 
 async def perform(glasses, scene, voice, logfile, offset, use_open_screen):
-    glasses.lat, glasses.lng = ORIGIN
-    await asyncio.wait_for(glasses.ack.wait(), 7)
-    await glasses.send_fix()
+    if glasses is not None:
+        await asyncio.wait_for(glasses.ack.wait(), 7)
+    await send_position(glasses, scene, *ORIGIN)
     async with asyncio.timeout(5):
         while True:
             gps = (await scene.state()).get("last_gps") or {}
@@ -245,7 +308,11 @@ async def perform(glasses, scene, voice, logfile, offset, use_open_screen):
             first = await scene.until(lambda i: i["capture_status"] in ("analyzed", "failed"))
             if first["capture_status"] != "analyzed":
                 raise RuntimeError("CU 첫 사진 판독 실패")
-        glasses.photo = "addr"  # data/photos/sign_addr.png → JPEG
+        if voice.real_glasses:
+            if (first["card"].get("visual") or {}).get("source") != "fixture":
+                raise RuntimeError("첫 사진이 CU 훈련 표지로 반영되지 않았습니다.")
+        else:
+            glasses.photo = "addr"  # data/photos/sign_addr.png → JPEG
         async with asyncio.timeout(90):
             asked = await scene.until(
                 lambda i: (
@@ -258,7 +325,7 @@ async def perform(glasses, scene, voice, logfile, offset, use_open_screen):
         await voice.heard(voice.add("wearer", "응, 찍어도 돼"), timeout=42)
         await wearer_tool(scene, voice, "answerEvidenceRequest", consent=True)
         async with asyncio.timeout(22):
-            await scene.until(
+            answered = await scene.until(
                 lambda i: any(
                     e["request_id"] == request["request_id"]
                     and e["status"] == "answered"
@@ -266,6 +333,13 @@ async def perform(glasses, scene, voice, logfile, offset, use_open_screen):
                     for e in i["evidence"]
                 )
             )
+        if voice.real_glasses:
+            evidence = next(e for e in answered["evidence"] if e["request_id"] == request["request_id"])
+            if not any(
+                v["request_id"] == evidence["observation_request_id"] and v["source"] == "fixture"
+                for v in answered["card"]["visual_history"]
+            ):
+                raise RuntimeError("역질의 답변에 주소판 훈련 표지가 반영되지 않았습니다.")
         print("주소판 판독 · B에 새 관측 전달", flush=True)
         await walker
         async with asyncio.timeout(10):
@@ -281,7 +355,10 @@ async def perform(glasses, scene, voice, logfile, offset, use_open_screen):
         narration.log_updates()
         if not final["call"].get("call_id", "").startswith("SIM-"):
             raise RuntimeError("모의 통화 ID 확인 실패")
-        if {event["role"] for event in voice.events} != {"wearer", "a", "b", "callee"}:
+        roles = {event["role"] for event in voice.events}
+        if voice.glasses_captions:
+            roles.add("a")
+        if roles != {"wearer", "a", "b", "callee"}:
             raise RuntimeError("네 역할의 음성 이벤트가 모두 확인되지 않았습니다.")
         await voice.heard(len(voice.events), timeout=30)
         print(
@@ -289,11 +366,13 @@ async def perform(glasses, scene, voice, logfile, offset, use_open_screen):
             scene.incident_id,
             "· 모의 출동 확인 · 도착 확인 · 통화",
             final["call"]["status"],
-            "· 음성",
+            "· Mac 음성",
             len(voice.events),
             "개 재생",
             flush=True,
         )
+        if voice.real_glasses:
+            print(f"실안경 A 안내 자막 {len(voice.glasses_captions)}개", flush=True)
     finally:
         for task in (follower, walker):
             if task:
@@ -301,7 +380,7 @@ async def perform(glasses, scene, voice, logfile, offset, use_open_screen):
         await asyncio.gather(*(t for t in (follower, walker) if t), return_exceptions=True)
 
 
-async def main(use_open_screen):
+async def main(use_open_screen, *, real_glasses=False):
     started = time.monotonic()
     async with httpx.AsyncClient(
         base_url=LOCAL_SERVER, headers={**HEADERS, "X-Tool-Secret": settings.TOOL_SECRET}, timeout=8
@@ -321,14 +400,26 @@ async def main(use_open_screen):
                 "서버에 sim·AUTO_CALL=1·DISPATCH_RELAY=1·EVIDENCE_ENABLED=1·GPS_MODE=live·NAV_MODE=tmap이 필요합니다."
             )
         call = ((state.get("incident") or {}).get("call") or {}).get("status")
-        if state.get("glasses_connected") or call in {
+        if real_glasses:
+            if not state.get("glasses_connected"):
+                raise RuntimeError("실안경을 연결한 뒤 --glasses를 실행하세요.")
+            if not (state.get("agent_a") or {}).get("id"):
+                raise RuntimeError("실안경의 에이전트 A 음성 세션 등록을 기다려 주세요.")
+            paths = (await http.get("/openapi.json")).raise_for_status().json()["paths"]
+            if any(
+                "post" not in paths.get("/api/demo/" + name, {}) for name in ("gps", "say", "photo", "stop")
+            ):
+                raise RuntimeError("공유 서버에 실안경 시연 API가 아직 올라오지 않았습니다.")
+        elif state.get("glasses_connected"):
+            raise RuntimeError("안경 연결이 사용 중입니다.")
+        if call in {
             "requested",
             "queued",
             "initiated",
             "ringing",
             "in-progress",
         }:
-            raise RuntimeError("안경 또는 통화가 사용 중입니다.")
+            raise RuntimeError("통화가 사용 중입니다.")
         (await http.get("/api/demo-voice")).raise_for_status()
         result = (
             (await http.post("/api/reset", headers={"X-Glasses-Token": settings.GLASSES_TOKEN}))
@@ -339,23 +430,36 @@ async def main(use_open_screen):
             raise RuntimeError("초기화 실패")
         logfile = ROOT / "runtime" / "logs" / f"DEMO-{result['next_seq']:03}.jsonl"
         offset = logfile.stat().st_size if logfile.exists() else 0
-        voice = Journal()
+        voice = Journal(real_glasses=real_glasses)
         try:
             print("녹화 화면", URL, flush=True)
-            async with connected(
-                LOCAL_SERVER, settings.GLASSES_TOKEN, http, photo="cu", gps="mock", display=False
-            ) as (g, workers):
-                await monitored(
-                    asyncio.wait_for(perform(g, scene, voice, logfile, offset, use_open_screen), 215),
-                    workers,
-                )
+            async with asyncio.timeout(215):
+                if real_glasses:
+                    camera = asyncio.create_task(watch_captures(scene, logfile.stem))
+                    try:
+                        await monitored(
+                            perform(None, scene, voice, logfile, offset, use_open_screen), (camera,)
+                        )
+                    finally:
+                        camera.cancel()
+                        await asyncio.gather(camera, return_exceptions=True)
+                else:
+                    async with connected(
+                        LOCAL_SERVER, settings.GLASSES_TOKEN, http, photo="cu", gps="mock", display=False
+                    ) as (g, workers):
+                        await monitored(perform(g, scene, voice, logfile, offset, use_open_screen), workers)
         finally:
-            voice.write(False)
+            try:
+                if real_glasses:
+                    await demo_input(http, "stop")
+            finally:
+                voice.write(False)
         print(f"총 {time.monotonic() - started:.1f}초", flush=True)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--glasses", action="store_true", help="연결된 실안경에서 HUD와 A 음성을 출력")
     parser.add_argument(
         "--use-open-screen", action="store_true", help="이미 연 로컬 OBS/브라우저의 voice=1 화면 사용"
     )
@@ -367,7 +471,7 @@ if __name__ == "__main__":
         except BlockingIOError:
             parser.exit(1, "자동 시연이 이미 진행 중입니다.\n")
         try:
-            asyncio.run(main(args.use_open_screen))
+            asyncio.run(main(args.use_open_screen, real_glasses=args.glasses))
         except KeyboardInterrupt:
             parser.exit(130, "시연 중지\n")
         except RuntimeError as exc:

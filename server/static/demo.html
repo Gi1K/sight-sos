@@ -185,6 +185,9 @@ html.record,html.record body {background:#000;overflow:hidden}
 #voiceWho {font-size:1.65cqw;color:var(--accent);margin-top:3cqw}
 #voiceSubtitle {font-size:clamp(1.4rem,2.45cqw,3.1rem);line-height:1.28;margin:1cqw 0;min-height:5.4em;letter-spacing:-.04em;word-break:keep-all;overflow-wrap:anywhere}
 #voiceNav {border-top:1px solid var(--line);padding-top:1cqw;font-size:1.15cqw;color:var(--muted)}
+#voiceGlasses {border-left:.23cqw solid var(--accent);padding-left:1cqw;margin:0 0 1.2cqw}
+#voiceGlasses strong {font-size:1.05cqw;color:var(--accent)}
+#voiceGlasses p {font-size:1.55cqw;line-height:1.32;margin:.35cqw 0 0;word-break:keep-all;overflow-wrap:anywhere}
 #voiceUnlock {border:1px solid var(--accent);background:#102314;color:var(--accent);font:inherit;font-size:1.4cqw;padding:.4cqw 1cqw;cursor:pointer}
 </style>
 <!-- WS5 MAP START: CSS -->
@@ -323,7 +326,9 @@ html.record,html.record body {background:#000;overflow:hidden}
     <section id="voiceConsole" aria-label="자동 시연 음성">
       <div class="voice-meta"><span>자동 시연 · 합성 음성</span><span id="voiceState">시작 대기</span></div>
       <strong id="voiceWho">착용자</strong><p id="voiceSubtitle" aria-live="polite">시연 시작을 기다립니다.</p>
-      <button id="voiceUnlock" hidden>소리 켜기</button><p id="voiceNav"></p>
+      <button id="voiceUnlock" hidden>소리 켜기</button>
+      <div id="voiceGlasses" hidden><strong>A · 안경 음성</strong><p id="voiceGlassesLine" aria-live="polite"></p></div>
+      <p id="voiceNav"></p>
     </section>
   </div>
   <div class="rec-right">
@@ -697,7 +702,8 @@ if (voiceMode) {
       session.audio.removeAttribute("src"); session.audio.load();
     }
     el("voiceUnlock").hidden = true;
-    session = {key, cursor, pending:[], busy:false, audio:new Audio(), cancel:null};
+    el("voiceGlasses").hidden = true;
+    session = {key, cursor, pending:[], busy:false, audio:new Audio(), cancel:null, readFirst:true};
     put("voiceWho","자동 시연"); put("voiceSubtitle","첫 발화 대기");
   }
   function preload(s, item) {
@@ -769,12 +775,22 @@ if (voiceMode) {
   }
   async function pollVoice() {
     try {
-      const params=new URLSearchParams({run:session?.key || "",after:String(session?.cursor || 0)});
+      const after = session?.glasses || session?.readFirst ? 0 : (session?.cursor || 0);
+      const params=new URLSearchParams({run:session?.key || "",after:String(after)});
       const r=await fetch("/api/demo-voice?"+params,{cache:"no-store",headers:{"ngrok-skip-browser-warning":"1"},signal:AbortSignal.timeout(2500)});
       if (!r.ok) throw new Error();
       const data=await r.json();
       if (pinnedRun && data.run !== pinnedRun) return;
       if (data.run && data.run !== session?.key) resetPlayer(data.run,data.played);
+      else if (session) session.readFirst = false;
+      if (session && data.events.some(item => item.glasses)) {
+        session.glasses = true;
+        const line = data.events[0].glasses_captions?.at(-1);
+        if (line) {
+          put("voiceGlassesLine",line);
+          el("voiceGlasses").hidden = false;
+        }
+      }
       if (session && data.active) {
         for (const item of data.events) {
           if (item.seq > session.cursor) {session.pending.push(item);session.cursor=item.seq;}

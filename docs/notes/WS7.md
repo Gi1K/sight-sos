@@ -135,3 +135,9 @@ WS5와 `demo.html`에서 `WS5 MAP START/END`로 표시한 CSS·HTML·JS 세 구�
 `uv run python scripts/auto_demo.py`로 인증 초기화부터 시연 종료까지 **134.5초**가 걸렸다. `DEMO-001`에서 가짜 안경이 CU 사진과 동의 후 주소판 사진을 보냈다. B에게 “방금 찍은 사진에 건물번호 10이라고 적혀 있어요.”가 전송됐다. 모의 수신자의 출동 응답이 기록됐고, 제니스타워 입구에서 세븐일레븐 대치으뜸점까지 454m 경로를 120초간 재생했다. 착용자의 “도착했어” 뒤 길안내가 `confirmed`, 모의 통화가 `completed`로 끝났다.
 
 녹화 화면에서 음성 26개의 재생 종료를 순서대로 확인했다. 착용자 3회, A 12회, B 7회, 모의 수신자 4회였다. 최종 상태는 가짜 안경 연결 해제, 실발신 0건이다. [시연 출력](../../runtime/auto_demo/shared-trial.log) · [발화 순서](../../runtime/auto_demo/shared-events.json) · [종료 상태](../../runtime/auto_demo/shared-final-state.json)
+
+## 실안경 자동 시연 모드
+
+`uv run python scripts/auto_demo.py --glasses`는 연결된 안경과 등록된 A 세션을 확인한 뒤 시작한다. 제니스타워 입구부터 GPS를 재생하고, 초기·동의 후 촬영에 각각 CU·주소판 fixture를 요청 ID로 제출한다. 도구의 `say`는 안경 A로 보내고, 종료 또는 중단 시 `/api/demo/stop`으로 실제 GPS·카메라 입력을 복구한다. Mac 음성 큐에는 착용자·B·모의 수신자만 들어간다.
+
+격리 검증에서 WS7 테스트 19개가 통과했다. 로컬 1920×1080 Chrome에서 실안경 모드의 A 자막과 Mac 음원 요청 0건, 나머지 세 역할의 순차 재생을 확인했다. 기본 모드는 네 역할 모두 순차 재생했다. 공유 서버는 실전화 시연 중이어서 실기기 시험은 보류했다.
