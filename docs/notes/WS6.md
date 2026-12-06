@@ -70,6 +70,7 @@ uv run python scripts/smoke_call.py --mode bridge
 ### 발견 1 — Agora는 B의 TTS 음성을 **실시간보다 훨씬 빨리** 준다 (대기열 7.6초)
 답 하나가 거의 한꺼번에 와서 통신사 쪽에 수 초 분량이 쌓인 채 재생된다. 그래서 "최근 450ms 안에 우리가 보냈는가"(Node 데모 기준)로는 **다 보내 놓고 아직 재생 중인 답**을 끊지 못한다.
 → `/ws/phone`이 재생 시계를 추정하게 고침: 보낸 프레임마다 `play_until = max(now, play_until) + 20ms`, 끊는 조건은 `now < play_until + 450ms`, `clear` 뒤 `play_until = 0`. `phone_stream_end`에 `backlog_max_s` 추가. 테스트 `test_barge_in_while_carrier_still_playing_burst`. (서버 재시작 뒤 반영 — 위 표는 고치기 전 코드로 잰 값이고, 그때는 음성이 아직 오는 중이라 clear가 됐다.)
+- 두 번의 가짜 전화 실행 모두 브리지 로그 `phone_bridge_closed.dropped_in = 0`, 큐 대기 최대 1ms → B 음성이 브리지에서 잘린 적 없음. ws2가 수신 큐 상한을 5초 → 30초로 올림(펌프가 멈췄을 때만 걸리는 한도).
 - 실통화에서 확인할 것: 통신사가 정말 받은 순서대로 쌓아 재생하는지(12/5 82초 통화가 같은 방식이라 그럴 가능성이 높음), 긴 답 도중에 끼어들면 바로 멈추는지.
 
 ### 발견 2 — 그 밖에
