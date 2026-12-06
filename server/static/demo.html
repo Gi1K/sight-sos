@@ -4,6 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>SIGHT SOS · 발표 상황판</title>
+<script>
+if (new URLSearchParams(location.search).get("mode") === "record") document.documentElement.classList.add("record");
+</script>
 <style>
 :root {
   color-scheme:dark; --floor:#040604; --panel:#090e0a; --ink:#e9f2e8; --muted:#a2b1a4;
@@ -87,6 +90,68 @@ footer {margin-top:18px;border-top:1px solid var(--line);padding-top:12px;color:
   .steps li {min-height:24px}.facts {gap:14px 12px}.fact {padding-left:9px}.shared {padding-top:14px}.fact .detail-value {font-size:1.03rem}
 }
 @media (max-width:350px) {.drill {display:block}.identity {align-items:flex-start;flex-direction:column;gap:2px}}
+
+/* 진행 상태는 글자와 기호를 함께 쓴다. */
+.journey {list-style:none;padding:0;margin:0 0 16px;display:grid;grid-template-columns:repeat(6,1fr);gap:2px}
+.journey li {min-width:0;display:flex;gap:.55em;align-items:baseline;border-top:2px solid #2b3b2e;padding:7px 3px 0}
+.journey li::before {content:"○";color:var(--muted);font-size:.82em}.journey .ok::before {content:"✓";color:var(--accent)}
+.journey .active::before {content:"●";color:var(--accent)}.journey .warn::before {content:"△"}
+.journey .ok,.journey .active {border-color:#349848}.journey b {font-size:clamp(1rem,1.2vw,1.4rem)}
+.journey small {font-size:.85rem;color:var(--muted)}.journey .active small {color:var(--accent)}
+.speech-bubble {position:relative;border-left:2px solid #477b50;background:#0c140e;margin:14px 0 0;padding:9px 14px;border-radius:0 6px 6px 0}
+.speech-bubble::before {position:absolute;content:"";left:-8px;top:13px;border-style:solid;border-width:5px 6px 5px 0;border-color:transparent #477b50 transparent transparent}
+.speech-bubble .who {font-size:.88rem;color:var(--muted)}.speech-bubble p {font-size:clamp(1.1rem,1.45vw,1.65rem);line-height:1.3;word-break:keep-all;overflow-wrap:anywhere}
+.speech-bubble.empty p {color:var(--muted);font-size:1rem}.speech-bubble.empty {border-left-color:var(--line);background:transparent}
+.speech-bubble.empty::before {display:none}
+@media(min-width:1100px) {
+ .incident-bar {padding-block:7px}.agent-head {margin-bottom:10px}.readout {min-height:125px;padding:14px 20px}
+ .speech-bubble {margin-top:9px}.agent-detail {padding-top:8px}.exchange {padding-block:12px}.steps li {min-height:29px}
+}
+@media(max-width:900px) {.journey {grid-template-columns:repeat(3,1fr);gap:6px}.journey li {font-size:.88rem;flex-wrap:wrap;gap:4px}.speech-bubble {padding:8px;margin-top:9px}}
+
+@media (min-width:1100px) {
+  header {padding-block:11px}
+  .agent-id {font-size:clamp(3.6rem,4.1vw,5rem)}
+  .exchange .flow-direction {display:none}
+  .exchange .path {margin-top:8px}
+  .exchange .steps {padding-block:4px}
+  .agent-b .readout.repeat {padding:4px 0;border:0;min-height:0;background:transparent}
+  .agent-b .readout.repeat .reply {display:none}
+  .agent-b .readout.repeat + .speech-bubble p {font-size:clamp(1.55rem,1.95vw,2.2rem)}
+  .shared {padding-top:11px;margin-top:12px}
+  .facts {margin-top:10px}
+}
+/* OBS 캔버스: 상단 960×756씩, 하단 전체 폭 324px (1920×1080 기준). */
+#recordCanvas {display:none}
+html.record,html.record body {background:#000;overflow:hidden}
+.record main {display:none!important}
+.record #recordCanvas {margin:auto;width:min(100vw,177.777778vh);aspect-ratio:16/9;container-type:inline-size;background:#000;color:var(--ink);
+ display:grid;grid-template-columns:1fr 1fr;grid-template-rows:70% 30%}
+.rec-camera {grid-area:1/1;background:#000}
+.rec-right {grid-area:1/2;position:relative;padding:0 1.5cqw;display:flex;flex-direction:column;justify-content:space-between;align-items:center;border-left:1px solid var(--line)}
+.rec-top {width:100%;display:flex;align-items:center;justify-content:space-between;gap:1cqw;padding-top:.5cqw}
+.rec-top span {color:var(--muted);font-size:1.12cqw}.rec-clock {font:600 3.35cqw/1 var(--mono);letter-spacing:-.055em;color:var(--accent);font-variant-numeric:tabular-nums}
+.hud-frame {width:44cqw;aspect-ratio:480/352;container-type:inline-size;border:1px solid #174321;margin-bottom:.7cqw}
+.hud-replica {width:100%;height:100%;display:flex;flex-direction:column;padding:2.5cqw 3.3333cqw;background:#000;color:#40ff5e;font-family:sans-serif}
+.hud-head {display:flex;align-items:center;justify-content:space-between;height:5cqw;flex:none}
+.hud-chip {border:1px solid rgba(64,255,94,.72);border-radius:.833cqw;padding:0 1.66cqw;font-size:2.292cqw;line-height:4.58cqw}
+.hud-tag {color:rgba(64,255,94,.48);font:2.292cqw/1.3 monospace}
+.hud-divider {margin-top:1.667cqw;height:.2083cqw;background:rgba(64,255,94,.24)}
+.hud-body {flex:1;display:flex;align-items:stretch;justify-content:center;flex-direction:column}
+.hud-lines {display:flex;flex-direction:column;gap:1.25cqw}
+.hud-lines p {white-space:pre-wrap;overflow-wrap:anywhere;min-height:1em}
+.hud-lines p:nth-child(1) {font-size:4.5833cqw;line-height:5.4167cqw;font-weight:500}
+.hud-lines p:nth-child(2) {font-size:3.3333cqw;line-height:4.1667cqw;color:rgba(64,255,94,.72)}
+.hud-lines p:nth-child(3) {font-size:2.9167cqw;line-height:4.1667cqw;color:rgba(64,255,94,.48)}
+.hud-frame.warn .hud-lines {border:1px dashed rgba(64,255,94,.72);padding:2.5cqw;border-radius:.833cqw;background:rgba(64,255,94,.06)}
+.rec-bottom {grid-area:2/1/3/3;display:grid;grid-template-columns:1fr .8fr 1fr;grid-template-rows:auto 1fr;gap:.7cqw 2cqw;padding:.8cqw 2cqw 1cqw;border-top:1px solid var(--line);min-height:0}
+.rec-bottom .rec-slug {grid-column:1/-1;display:flex;justify-content:space-between;gap:1cqw;color:var(--muted);font-size:1cqw}
+.rec-bottom .speech-bubble {margin:0;padding:.8cqw 1.1cqw}.rec-bottom .who {font-size:1.17cqw}
+.rec-bottom .speech-bubble p {margin:.4cqw 0 0;font-size:1.7cqw;line-height:1.3}
+.rec-bottom .exchange {padding:.3cqw .9cqw;background:transparent;border:none}
+.rec-bottom .exchange h2 {font-size:1.4cqw}.rec-bottom #loopStatus {font-size:1cqw;margin:.15cqw 0}
+.rec-bottom .path {margin:0}.rec-bottom .flow-direction,.rec-bottom .loop-result {display:none}
+.rec-bottom .steps {padding:0}.rec-bottom .steps li {font-size:1.06cqw;min-height:1.58cqw}
 </style>
 <!-- WS5 MAP START: CSS -->
 <style>
@@ -128,6 +193,10 @@ footer {margin-top:18px;border-top:1px solid var(--line);padding-top:12px;color:
 </header>
 <div class="incident-bar"><span id="incident">인시던트 대기</span><span id="modes"></span></div>
 
+<ol class="journey" id="journey" aria-label="SOS 진행 순서">
+  <li><b>SOS</b><small>대기</small></li><li><b>사진</b><small>대기</small></li><li><b>카드</b><small>대기</small></li>
+  <li><b>발신</b><small>대기</small></li><li><b>역질의</b><small>대기</small></li><li><b>도착</b><small>대기</small></li>
+</ol>
 <div class="conversations">
   <section class="agent agent-a" aria-labelledby="wearer">
     <div class="agent-head"><span class="agent-id" aria-hidden="true">A</span><div><p class="agent-role">Agent A · Wearer</p><h2 id="wearer">착용자 안경</h2></div></div>
@@ -135,6 +204,7 @@ footer {margin-top:18px;border-top:1px solid var(--line);padding-top:12px;color:
       <div class="meta"><span class="kicker">안경 HUD</span><time id="hudTime"></time></div>
       <p class="big" id="hud0">첫 HUD 대기</p><p id="hud1"></p><p id="hud2"></p>
     </div>
+    <div class="speech-bubble empty" id="bubbleA"><span class="who">에이전트 A · 착용자 안경 발화</span><p id="captionA" aria-live="polite">발화 대기</p></div>
     <div class="agent-detail"><span class="note" id="glasses">○ 안경 제어 대기</span><span class="note" id="agentA"></span></div>
   </section>
 
@@ -153,10 +223,11 @@ footer {margin-top:18px;border-top:1px solid var(--line);padding-top:12px;color:
 
   <section class="agent agent-b" aria-labelledby="responder">
     <div class="agent-head"><span class="agent-id" aria-hidden="true">B</span><div><p class="agent-role">Agent B · Responder</p><h2 id="responder">전화 상대</h2></div></div>
-    <div class="readout">
+    <div class="readout" id="replyPanel">
       <div class="meta"><span class="kicker" id="replyStatus">B 답변 대기</span><time id="replyTime"></time></div>
       <p class="big reply" id="replyText">확인 요청 대기</p>
     </div>
+    <div class="speech-bubble empty" id="bubbleB"><span class="who" id="whoB">에이전트 B · 전화 상대 발화</span><p id="captionB" aria-live="polite">발화 대기</p></div>
     <div class="agent-detail"><strong id="callStatus">○ 통화 전</strong><span class="note" id="callMode"></span><time class="note" id="callTime"></time><span class="note" id="agentB"></span></div>
   </section>
 </div>
@@ -196,6 +267,22 @@ footer {margin-top:18px;border-top:1px solid var(--line);padding-top:12px;color:
 <details class="history" id="history" hidden><summary id="historyTitle">역질의 기록</summary><ol id="requests"></ol></details>
 <footer><span id="sync">마지막 수신 대기</span><a href="/static/rtc_client.html">브라우저 음성 ↗</a></footer>
 </main>
+<section id="recordCanvas" aria-label="OBS 녹화 화면">
+  <div class="rec-camera" aria-label="아이폰 카메라 합성 자리"></div>
+  <div class="rec-right">
+    <div class="rec-top"><span>안경 HUD · <span id="recHudTime">수신 대기</span></span><time class="rec-clock" id="recClock"></time></div>
+    <div class="hud-frame" id="recFrame"><div class="hud-replica">
+      <div class="hud-head"><span class="hud-chip" id="recLevel">○ 대기</span><span class="hud-tag" id="recIncident">SIGHT SOS</span></div>
+      <div class="hud-divider"></div><div class="hud-body"><div class="hud-lines">
+        <p id="rec0"></p><p id="rec1"></p><p id="rec2"></p>
+      </div></div>
+    </div></div>
+  </div>
+  <div class="rec-bottom">
+    <div class="rec-slug"><span>SIGHT SOS · 해커톤 모의 신고</span><span id="recSource"></span><span id="recFeed">○ 상태 수신 대기</span></div>
+    <div id="recA"></div><div id="recExchange"></div><div id="recB"></div>
+  </div>
+</section>
 <!-- WS5 MAP START: JS -->
 <script>
 (() => {
@@ -362,7 +449,16 @@ function put(id, value) {
   const node = el(id);
   if (node.textContent !== value) node.textContent = value;
 }
+const recordMode = document.documentElement.classList.contains("record");
 const input = new URLSearchParams(location.search).get("input");
+if (recordMode) {
+  el("recA").append(el("bubbleA"));
+  el("recB").append(el("bubbleB"));
+  el("recExchange").append(document.querySelector(".exchange"));
+  const kst = new Intl.DateTimeFormat("en-GB", {timeZone:"Asia/Seoul",hour12:false,hour:"2-digit",minute:"2-digit",second:"2-digit"});
+  const tick = () => put("recClock", kst.format(Date.now()));
+  tick(); setInterval(tick, 200);
+}
 const simulated = input === "training" || input === "phone";
 const clock = new Intl.DateTimeFormat("en-GB", {hour:"2-digit",minute:"2-digit",second:"2-digit",hour12:false});
 const at = ms => Number.isFinite(ms) && ms > 0 ? clock.format(ms) : "";
@@ -469,6 +565,64 @@ function showNavigation(incident, hud, observedAt) {
   el("instructionField").hidden = !direction;
   trackDestination(incident, observedAt);
 }
+function journey(inc) {
+  const capture = inc?.capture_status, card = inc?.card, call = inc?.call?.status || "none";
+  const ev = inc?.evidence?.at(-1), nav = inc?.nav?.status;
+  const hasPhoto = !!card?.visual || capture === "analyzed" || capture === "received";
+  const stages = [
+    [inc ? "ok" : "", inc ? at(inc.started_at) : "대기"],
+    [capture === "failed" ? "warn" : hasPhoto ? "ok" : inc ? "active" : "", capture === "failed" ? "촬영 실패" : hasPhoto ? "수신" : inc ? "촬영 요청" : "대기"],
+    [card?.visual ? "ok" : card ? "active" : "", card ? "v" + card.session_version : "대기"],
+    [call === "none" ? "" : ["completed","in-progress"].includes(call) ? "ok" : ["requested","queued","initiated","ringing"].includes(call) ? "active" : "warn",
+     call === "none" ? "미발신" : callText[call]?.slice(2) || "확인 중"],
+    [ev ? ev.status === "answered" ? "ok" : ["asked_wearer","capturing"].includes(ev.status) ? "active" : "warn" : "",
+     ev ? (evidenceText[ev.status] || "확인 중") : "대기"],
+    [nav === "confirmed" ? "ok" : nav === "arrived_pending_confirm" ? "active" : "", navText[nav] || "대기"]
+  ];
+  for (const [idx,node] of Array.from(el("journey").children).entries()) {
+    node.className = stages[idx][0]; node.querySelector("small").textContent = stages[idx][1];
+  }
+}
+let speechKey = "", speechPending = false, nextSpeech = 0;
+function caption(role, text) {
+  put("caption" + role, text || "발화 대기");
+  el("bubble" + role).classList.toggle("empty", !text);
+}
+function refreshSpeech(snapshot) {
+  const inc = snapshot.incident, agentA = snapshot.agent_a?.id, agentB = inc?.call?.agent_b_id;
+  const key = JSON.stringify([inc?.incident_id, inc?.started_at, agentA, agentB]);
+  const ev = inc?.evidence?.at(-1);
+  const fallbackB = ev?.reply_sent_at ? ev.reply_text : "";
+  function showB(line) {
+    const text = line || fallbackB;
+    caption("B", text);
+    el("replyPanel").classList.toggle("repeat", !!text && text === ev?.reply_text);
+    put("whoB", !line && fallbackB ? "에이전트 B · 전화 답변 전송" : "에이전트 B · 전화 상대 발화");
+  }
+  if (key !== speechKey) {
+    speechKey = key; nextSpeech = 0; caption("A",""); showB("");
+  }
+  if ((!agentA && !agentB) || speechPending || performance.now() < nextSpeech) return;
+  speechPending = true;
+  nextSpeech = performance.now() + 2500;
+  fetch("/api/demo-speech",{cache:"no-store",headers:{"ngrok-skip-browser-warning":"1"},signal:AbortSignal.timeout(2200)})
+    .then(async r => {
+      if (!r.ok) throw new Error();
+      const body = await r.json();
+      if (key !== speechKey || body.incident_id !== (inc?.incident_id ?? null) || body.started_at !== (inc?.started_at ?? null)) return;
+      caption("A", body.a); showB(body.b);
+    }).catch(() => { if (key === speechKey) { caption("A",""); showB(""); } })
+    .finally(() => { speechPending = false; });
+}
+function recordHud(snapshot, modes) {
+  const hud = snapshot.hud;
+  for (let n=0; n<3; n++) put("rec"+n, hud?.lines?.[n] || "");
+  put("recHudTime", at(hud?.ts) || "수신 대기");
+  put("recLevel", !hud ? "○ 대기" : hud.level === "warn" ? "△ 주의" : hud.level === "nav" ? "→ 안내" : "● 상태");
+  put("recIncident",snapshot.incident?.incident_id || "SIGHT SOS");
+  el("recFrame").classList.toggle("warn",hud?.level === "warn");
+  put("recSource", modes.join(" / "));
+}
 function render(s) {
   const i = s.incident, card = i?.card, visual = card?.visual, fix = card?.location || s.last_gps;
   const call = i?.call, cfg = s.settings || {};
@@ -480,6 +634,13 @@ function render(s) {
   if (cfg.phone_mode === "browser") modes.push("PSTN 발신 미완성");
   if (cfg.nav_mode === "static") modes.push("길 안내 미완성 · 직선거리만");
   put("modes", modes.join(" / "));
+  refreshSpeech(s);
+  if (recordMode) {
+    recordHud(s, modes);
+    showExchange(i?.evidence || [], [...(card?.visual_history || []), ...(visual ? [visual] : [])], cfg.evidence_enabled);
+    return;
+  }
+  journey(i);
   put("incident", i?.incident_id || "인시던트 대기");
 
   const hud = s.hud;
@@ -518,11 +679,13 @@ async function poll() {
   try {
     const res = await fetch("/api/state",{cache:"no-store",headers:{"ngrok-skip-browser-warning":"1"},signal:AbortSignal.timeout(3500)});
     if (!res.ok) throw new Error();
-    render(await res.json()); put("feed","● 상태 수신 중"); el("feed").classList.remove("offline");
+    render(await res.json()); if (recordMode) put("recFeed","● 상태 수신 중");
+    put("feed","● 상태 수신 중"); el("feed").classList.remove("offline");
   } catch {
     lastTarget = null;
+    if (recordMode) put("recFeed","△ 수신 중단 · 마지막 HUD");
     put("feed","△ 수신 중단 · 마지막 수신 화면"); el("feed").classList.add("offline");
-  } finally { setTimeout(poll, Math.max(100,1000-(performance.now()-start))); }
+  } finally { setTimeout(poll, Math.max(100,(recordMode ? 350 : 1000)-(performance.now()-start))); }
 }
 poll();
 </script>

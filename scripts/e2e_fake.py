@@ -195,6 +195,8 @@ async def run(server, token, secret, call=False):
             state = await scenario.state()
             require(not state.get("glasses_connected") and not state.get("incident"),
                     "기존 안경 또는 인시던트가 있습니다. 빈 시험 세션에서 실행하세요.")
+            if not call:
+                require(not state["settings"].get("auto_call"), "무발신 시나리오에는 AUTO_CALL=0이 필요합니다.")
             require(state["settings"]["evidence_enabled"], "역질의가 꺼져 있습니다.")
             if state["settings"]["gps_mode"] != "live":
                 print("INFO              고정 모의 GPS 사용 중 · 보행 좌표가 멈추면 GPS_MODE=live로 시험하세요.")

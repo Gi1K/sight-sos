@@ -290,7 +290,8 @@ async def test_fake_upload_matches_available_photo_router(tmp_path, monkeypatch)
     assert json.loads(ws.sent[-1])["ok"] is True
 
 
-def test_projector_reply_receipt_and_destination_history(tmp_path):
+@pytest.mark.parametrize("recording", [False, True], ids=["projector", "record"])
+def test_projector_reply_receipt_and_destination_history(tmp_path, recording):
     """카드 반영·B 전송을 구분하고 GPS 약화나 인시던트 교체 때 이전 안내를 지운다."""
     from pathlib import Path
     import shutil
@@ -331,11 +332,31 @@ def test_projector_reply_receipt_and_destination_history(tmp_path):
           document.body.dataset.verdict = "PASS";
         } catch (err) { document.body.dataset.verdict = err.message; }
     """
+    if recording:
+        checks = """
+          try {
+            const hud = {lines:["→ 목적지", "", "남은 46m"], level:"nav", ts:1234000};
+            render({time:1234000, hud, settings:{}, incident:null});
+            const canvas = el("recordCanvas").getBoundingClientRect();
+            const camera = document.querySelector(".rec-camera").getBoundingClientRect();
+            const frame = el("recFrame").getBoundingClientRect();
+            if (Math.abs(canvas.width/canvas.height - 16/9) > .001 ||
+                Math.abs(camera.width/canvas.width - .5) > .001 ||
+                Math.abs(frame.width/frame.height - 480/352) > .003) throw Error("녹화 화면 비율");
+            const lines = [0,1,2].map(n => el("rec"+n).textContent);
+            if (JSON.stringify(lines) !== JSON.stringify(hud.lines)) throw Error("HUD 원문");
+            if (el("recHudTime").textContent !== at(hud.ts) ||
+                !/^\\d{2}:\\d{2}:\\d{2}$/.test(el("recClock").textContent)) throw Error("동기화 시각");
+            if (!el("recA").contains(el("bubbleA")) || !el("recB").contains(el("bubbleB")) ||
+                el("recExchange").querySelectorAll(".steps li").length !== 5) throw Error("하단 대화");
+            document.body.dataset.verdict = "PASS";
+          } catch (err) { document.body.dataset.verdict = err.message; }
+        """
     page = tmp_path / "projector.html"
     page.write_text(html.replace("</head>", offline + "</head>").replace("</body>", "<script>" + checks + "</script></body>"))
     result = subprocess.run(
         [chrome, "--headless", "--disable-background-networking", "--no-first-run",
-         f"--user-data-dir={tmp_path / 'profile'}", "--window-size=1920,1080", "--dump-dom", page.as_uri()],
+         f"--user-data-dir={tmp_path / 'profile'}", "--window-size=1920,1080", "--host-resolver-rules=MAP * ~NOTFOUND", "--dump-dom", page.as_uri() + ("?mode=record" if recording else "")],
         capture_output=True, text=True, timeout=20, check=True,
     )
     body = result.stdout.partition("<body")[2].partition(">")[0]
@@ -399,3 +420,11 @@ async def test_demo_speech_partial_failure_and_incident_switch(monkeypatch):
     monkeypatch.setattr(demo, "_cached_until", 0)
     monkeypatch.setattr(demo.agora_agents, "history", switch)
     assert await demo.demo_speech(Response()) == {"incident_id": None, "started_at": None, "a": "", "b": ""}
+
+async def test_no_call_run_stops_before_sos_if_auto_call_is_on():
+    rig = Rig()
+    rig.health["auto_call"] = True
+    async with serve(rig.app) as server:
+        with pytest.raises(e2e_fake.CheckFailed, match="AUTO_CALL=0"):
+            await e2e_fake.run(server, TOKEN, SECRET)
+    assert not rig.tools and rig.inc is None
