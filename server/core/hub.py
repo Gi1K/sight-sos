@@ -6,6 +6,7 @@ log = logging.getLogger("sightsos.hub")
 
 _send_json: Callable[[dict], Awaitable[None]] | None = None
 _send_bytes: Callable[[bytes], Awaitable[None]] | None = None
+last_hud: dict | None = None  # 마지막으로 안경에 보낸(보내려던) HUD — /api/state 미러 (CR 11:49)
 
 
 def register_glasses(send_json, send_bytes) -> None:
@@ -45,5 +46,9 @@ async def send_glasses_audio(pcm16k: bytes) -> bool:
 
 async def hud(lines: list[str], level: str = "info") -> None:
     """HUD 3줄, 줄당 한글 16자 (계약 §5)."""
+    from server.core.state import now_ms
+
+    global last_hud
     lines = [(l or "")[:16] for l in (lines + ["", "", ""])[:3]]
+    last_hud = {"lines": lines, "level": level, "ts": now_ms()}
     await send_glasses_json({"type": "hud", "lines": lines, "level": level})
