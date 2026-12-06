@@ -88,6 +88,8 @@ footer {margin-top:18px;border-top:1px solid var(--line);padding-top:12px;color:
 }
 @media (max-width:350px) {.drill {display:block}.identity {align-items:flex-start;flex-direction:column;gap:2px}}
 </style>
+<!-- WS5 MAP START: CSS -->
+<!-- WS5 MAP END: CSS -->
 </head>
 <body>
 <main>
@@ -140,6 +142,10 @@ footer {margin-top:18px;border-top:1px solid var(--line);padding-top:12px;color:
   <div class="changes" id="changes" hidden><span>최근 목적지 교체</span><ol id="changesList"></ol></div>
 </section>
 
+<!-- WS5 MAP START: HTML -->
+<div id="route-map-panel"></div>
+<!-- WS5 MAP END: HTML -->
+
 <section class="shared" aria-labelledby="cardTitle">
   <div class="section-head"><h2 id="cardTitle">공유 상황 카드</h2><span id="version"></span></div>
   <dl class="facts">
@@ -152,6 +158,9 @@ footer {margin-top:18px;border-top:1px solid var(--line);padding-top:12px;color:
 <details class="history" id="history" hidden><summary id="historyTitle">역질의 기록</summary><ol id="requests"></ol></details>
 <footer><span id="sync">마지막 수신 대기</span><a href="/static/rtc_client.html">브라우저 음성 ↗</a></footer>
 </main>
+<!-- WS5 MAP START: JS -->
+<!-- Register the map listener here, before the first state poll. -->
+<!-- WS5 MAP END: JS -->
 <script>
 "use strict";
 const el = id => document.getElementById(id);
@@ -308,6 +317,7 @@ function render(s) {
   const observations = [...(card?.visual_history || []), ...(visual ? [visual] : [])];
   showExchange(i?.evidence || [], observations, cfg.evidence_enabled);
   put("sync", "마지막 수신 " + at(s.time || Date.now()));
+  document.dispatchEvent(new CustomEvent("sightsos:state", {detail:s}));
 }
 async function poll() {
   const start = performance.now();
