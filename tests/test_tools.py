@@ -188,9 +188,9 @@ def test_seen_texts_dedup():
     assert tools_mod._seen_texts(vis2) == "CU 대치메트로칸점"
 
 
-def test_asr_has_no_hint_prompt():
-    for role in ("a", "b"):
-        assert "prompt" not in aa.asr_config(role)["params"]["input_audio_transcription"]
+def test_asr_hint_prompt_minimal():
+    assert "prompt" not in aa.asr_config("a")["params"]["input_audio_transcription"]
+    assert aa.asr_config("b")["params"]["input_audio_transcription"]["prompt"] == "편의점, 경찰"
 
 
 # ───────────── A: 장소 ─────────────

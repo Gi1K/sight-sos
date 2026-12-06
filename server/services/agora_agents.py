@@ -80,6 +80,7 @@ ASR_WORDS = {
     "b": {"ko": "편의점, 안심지킴이집, 테헤란로, 대치동, 다쳤어요, 위치, 경찰, 건물번호, 간판, 주변",
           "en": "convenience store, safe house, Teheran-ro, Daechi-dong, injured, location, police, building number, sign"},
 }
+ASR_HINT_B = {"ko": "편의점, 경찰", "en": "convenience store, police"}
 GREETING_A = {"ko": "안녕하세요, 곁에 있을게요. 무슨 일 있으면 바로 말해 주세요.",
               "en": "Hi, I'm right here with you. Tell me if anything happens."}
 # 모의 신고 고지 (§1). PSTN은 /phone/voiceml <Say>가 말하고, browser 모드는 B의 인사말로 강제한다
@@ -97,9 +98,11 @@ def asr_config(role: str) -> dict:
     lang = _lang()
     return {"vendor": "openai", "language": "en-US" if lang == "en" else "ko-KR", "params": {
         "api_key": settings.OPENAI_API_KEY,
-        "input_audio_transcription": {"model": "gpt-4o-mini-transcribe", "language": lang}}}
-    # prompt(힌트 단어)는 넣지 않는다: DEMO-002 실통화에서 불분명한 구간에 단어 목록이 사용자 발화로 그대로 나왔다.
-    # A에서 같은 일이 나면 "도와줘"가 섞여 SOS가 잘못 시작될 수 있다. (ASR_WORDS는 기록용으로 남김)
+        "input_audio_transcription": {"model": "gpt-4o-mini-transcribe", "language": lang,
+                                      **({"prompt": ASR_HINT_B[lang]} if role == "b" else {})}}}
+    # 힌트 단어 목록은 쓰지 않는다: DEMO-002 실통화에서 불분명한 구간에 목록이 사용자 발화로 그대로 나왔다.
+    # A는 힌트 없음 ("도와줘"가 섞이면 SOS 오작동). B는 두 단어만 — 12:4x 8kHz 왕복 시험에서 없으면
+    # "편의점→가니점", "경찰→다음 차에"로 틀렸고 두 단어면 6/6 정확, 잡음 구간 누출 없음 (docs/notes/WS3.md)
 
 
 def tts_config(role: str) -> dict:
