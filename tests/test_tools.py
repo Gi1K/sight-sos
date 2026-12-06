@@ -398,7 +398,8 @@ def _sos_mocks(monkeypatch, *, places, nav_delay=0.0, instruction="보행자도�
     async def fake_find(exclude_current=False):
         return places
 
-    async def fake_nav(place_id):
+    async def fake_nav(place_id, announce_intro=True):
+        assert announce_intro is False
         await asyncio.sleep(nav_delay)
         f = places[0][0]
         state.incident.nav.target = f

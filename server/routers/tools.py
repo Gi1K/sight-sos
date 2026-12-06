@@ -210,7 +210,7 @@ async def _evacuate_first() -> dict | None:
     if not found:
         return None
     f, d = found[0]
-    upd = await flow.start_navigation(f.id)
+    upd = await flow.start_navigation(f.id, announce_intro=False)  # 목적지는 startSOS say가 말한다 (두 번 말하기 방지)
     out = {"placeId": f.id, "name": f.name, "distance_m": round(d), "nav": None, "next_instruction": None}
     if upd is not None:
         out["nav"] = {"remaining_m": round(upd.remaining_m), "paused_reason": upd.paused_reason}
