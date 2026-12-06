@@ -21,8 +21,15 @@
 | 체크포인트 | 시각 | 결과 | 메모 |
 |---|---|---|---|
 | G1 착용자 음성 | | | |
-| G2 관측 → 카드 | | | |
+| G2 관측 → 카드 | 12:2x 벤치 | ⚠️ 부분 | 기기 없이 flow.on_photo+실 VLM: 3장 모두 2초 안팎·카드 v2·call_consent 정상. **지점명 누락 회귀**(CU·세븐 브랜드만, 공식 대조 None) → ws4 수정 중. ws1이 실 업로드 JPEG 4/4 확인 |
 | G3 전화 대화 | | | |
 | G4 동시 실행 + 역질의 | | | |
 | 길안내 | | | |
 | 동결 | | | |
+
+## 진행 기록 (lead)
+- [완료] L4 SOS(15초 사진 타임아웃·위치로 계속)·발신(place_call 백그라운드, 모듈 없으면 사실대로 실패)·통화 상태 알림·길안내 제안, L5 역질의(동의 질문·중복 방지·60초 만료·거절·촬영 실패·판독 결과 tell_agent_b) — ff6a140, tests/test_flow.py 6개
+- [완료] CR: hud 미러(ws5)·역지오코딩(ws5+flow) 승인, 경로 좌표 노출 보류 — 6dc03f9
+- [분담] on_photo=ws4, 길안내 함수=ws5 (CHANGE_REQUESTS 12:00·12:05 결정)
+- [대기] /ws/glasses(ws2), /tools(ws3), phone(ws6) 라우터 → 커밋되면 G1·G3·G4
+- 현재 스위치: GPS_MODE=live, NAV_MODE=tmap, PHONE_MODE=agora_bridge, GLASSES_AUDIO=whip, EVIDENCE_ENABLED=1, VLM gpt-6-luna
