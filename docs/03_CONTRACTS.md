@@ -208,6 +208,7 @@ class Incident(BaseModel):
 
 ### 4.3 상태·클라이언트 설정
 - `GET /healthz`, `GET /api/state` (L) — `/api/state`는 비밀값 제외. `hud`: 마지막으로 안경에 보낸 `{lines, level}` 또는 `null` (발표 화면 미러)
+- `GET /api/nav/route` (WS5, 읽기 전용, `/api/state`와 같은 인증) → `{incident_id, place_id, route_id, coordinates:[[lng,lat],…]}` — 길안내 없으면 `route_id:null`, 빈 배열 (상황판·안경 지도)
 - `GET /api/rtc-config?role=a|b` (WS3, 헤더 `X-Glasses-Token`) → `{"appId","channel","uid","token"}` — 브라우저 클라이언트용 (`role=a` → sos-glasses/8001, `role=b` → 현재 인시던트 sos-phone-<seq>/9001)
 - `/voice/*` (L) — 주최 레시피 Node 서버로 그대로 프록시 (메서드·헤더·본문·상태 코드 유지, 스트리밍·롱폴링 응답 지원). ngrok 고정 도메인이 1개라서 레시피 서버도 같은 주소 아래에 둔다. 레시피 `VOICE_TOOLS_PUBLIC_URL`은 `PUBLIC_BASE_URL`
 - `GET /api/agent-a-config` (WS3, 헤더 `X-Glasses-Token`) → `{"asr":{…}, "llm":{"url","api_key","system_messages","greeting_message","params","max_history","input_modalities"}, "tts":{…}, "tools":[…]}` (Agora join `properties`에 그대로 넣는 모양, 12/5 B에서 검증된 한국어 BYOK 구성) — 주최 레시피의 Node 세션 서버가 에이전트 A를 시작할 때 가져다 쓴다 (`whip` 모드)

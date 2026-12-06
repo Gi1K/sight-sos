@@ -24,7 +24,7 @@ from server.core import flow
 from server.core.state import snapshot
 
 RUNTIME = ROOT / "runtime"
-ROUTERS = ["glasses_ws", "tools", "photo", "phone", "demo", "diag"]
+ROUTERS = ["glasses_ws", "tools", "photo", "phone", "demo", "diag", "nav"]
 HOP_BY_HOP = {"connection", "keep-alive", "proxy-authenticate", "proxy-authorization", "te", "trailers",
               "transfer-encoding", "upgrade", "host", "content-length"}
 
