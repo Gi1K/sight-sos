@@ -262,6 +262,7 @@ def test_agent_a_config_endpoint():
     assert "startSOS" in llm["system_messages"][0]["content"]
     assert cfg["tts"]["params"]["voice"] == settings.AGENT_A_TTS_VOICE
     assert cfg["tts"]["params"]["instructions"] == settings.tts_instructions("a")
+    assert aa.tts_config("b")["params"]["instructions"] == aa.PHONE_TTS_INSTRUCTIONS_KO
     assert len(cfg["tools"]) == 8 + bool(hasattr(flow, "cancel_auto_call") and getattr(settings, "AUTO_CALL", False))
 
 

@@ -105,10 +105,23 @@ def asr_config(role: str) -> dict:
     # "편의점→가니점", "경찰→다음 차에"로 틀렸고 두 단어면 6/6 정확, 잡음 구간 누출 없음 (docs/notes/WS3.md)
 
 
+# B(전화) 전용 TTS 지시문 — 8kHz 전화 음질용 (14:1x 사람 요청). cedar + μ-law 왕복 받아쓰기 일치
+# 0.968 → 0.977, 주소 "881-10" 오인식 사라짐 (docs/notes/WS3.md). 한국어만 덮어쓰고 영어는 config 그대로.
+PHONE_TTS_INSTRUCTIONS_KO = ("한국어 원어민. 전화로 상황을 차분하게 전하는 사람처럼, 평소보다 조금 천천히. "
+                             "받침과 자음을 또렷하게 발음하고, 숫자와 주소는 '테헤란로, 88길, 10'처럼 마디마다 살짝 끊어서. "
+                             "문장 사이는 짧게 쉬고, '모의 신고'는 한 글자씩 또박또박. 과장 없이 자연스러운 구어체.")
+
+
+def tts_instructions(role: str) -> str:
+    if role == "b" and _lang() == "ko":
+        return PHONE_TTS_INSTRUCTIONS_KO
+    return settings.tts_instructions(role)
+
+
 def tts_config(role: str) -> dict:
     return {"vendor": "openai", "params": {
         "url": "https://api.openai.com/v1/audio/speech", "api_key": settings.OPENAI_API_KEY,
-        "model": "gpt-4o-mini-tts", "voice": settings.tts_voice(role), "instructions": settings.tts_instructions(role)}}
+        "model": "gpt-4o-mini-tts", "voice": settings.tts_voice(role), "instructions": tts_instructions(role)}}
 
 
 def load_prompt(role: str, lang: str | None = None) -> str:
