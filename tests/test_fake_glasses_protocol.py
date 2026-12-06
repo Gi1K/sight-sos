@@ -340,3 +340,62 @@ def test_projector_reply_receipt_and_destination_history(tmp_path):
     )
     body = result.stdout.partition("<body")[2].partition(">")[0]
     assert 'data-verdict="PASS"' in body, body
+
+
+async def test_demo_speech_caches_only_current_assistant_lines(monkeypatch):
+    from fastapi import Response
+    from types import SimpleNamespace
+
+    current = SimpleNamespace(incident_id="DEMO-007", started_at=11,
+                              call=SimpleNamespace(status="in-progress", agent_b_id="b7"))
+    monkeypatch.setattr(demo.state, "incident", current)
+    monkeypatch.setattr(demo.state, "agent_a_id", "a7")
+    monkeypatch.setattr(demo, "_cached_context", None)
+    monkeypatch.setattr(demo, "_speech_lock", asyncio.Lock())
+    seen = []
+
+    async def history(agent):
+        seen.append(agent)
+        await asyncio.sleep(0)
+        return [{"role": "assistant", "content": "이전 발화"}, {"role": "assistant", "content": f"<{agent}> 새 발화"},
+                {"role": "user", "content": "사용자 원문"}]
+
+    monkeypatch.setattr(demo.agora_agents, "history", history)
+    expected = {"incident_id": "DEMO-007", "started_at": 11, "a": "a7 새 발화", "b": "b7 새 발화"}
+    first, second = await asyncio.gather(demo.demo_speech(Response()), demo.demo_speech(Response()))
+    assert first == second == expected
+    assert sorted(seen) == ["a7", "b7"]
+    current.call.status = "completed"
+    assert (await demo.demo_speech(Response()))["b"] == ""
+    monkeypatch.setattr(demo.state, "incident", None)
+    monkeypatch.setattr(demo.state, "agent_a_id", None)
+    assert await demo.demo_speech(Response()) == {"incident_id": None, "started_at": None, "a": "", "b": ""}
+
+
+async def test_demo_speech_partial_failure_and_incident_switch(monkeypatch):
+    from fastapi import Response
+    from types import SimpleNamespace
+
+    i = SimpleNamespace(incident_id="DEMO-007", started_at=22,
+                        call=SimpleNamespace(status="in-progress", agent_b_id="b"))
+    monkeypatch.setattr(demo.state, "incident", i)
+    monkeypatch.setattr(demo.state, "agent_a_id", "a")
+    monkeypatch.setattr(demo, "_cached_context", None)
+    monkeypatch.setattr(demo, "_speech_lock", asyncio.Lock())
+
+    async def delayed(agent):
+        if agent == "a":
+            await asyncio.sleep(60)
+        return [{"role": "assistant", "content": "건물번호 10이에요."}]
+
+    monkeypatch.setattr(demo.agora_agents, "history", delayed)
+    result = await asyncio.wait_for(demo.demo_speech(Response()), timeout=2.5)
+    assert (result["a"], result["b"]) == ("", "건물번호 10이에요.")
+
+    async def switch(agent):
+        demo.state.incident = None
+        return [{"role": "assistant", "content": "이전 인시던트 문장"}]
+
+    monkeypatch.setattr(demo, "_cached_until", 0)
+    monkeypatch.setattr(demo.agora_agents, "history", switch)
+    assert await demo.demo_speech(Response()) == {"incident_id": None, "started_at": None, "a": "", "b": ""}
