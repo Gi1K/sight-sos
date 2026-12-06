@@ -31,7 +31,7 @@
    - 로깅: 콘솔 + `runtime/logs/server.jsonl`.
 7. `uv sync` → `server` 패널에서 서버 실행:
    ```bash
-   herdr pane run server "uv run uvicorn server.app:app --host 0.0.0.0 --port 8000"
+   herdr pane run server "uv run uvicorn server.app:app --host 127.0.0.1 --port 8000"
    ```
    (터널은 사람이 `bash scripts/tunnel_up.sh`로 띄운다. `curl $PUBLIC_BASE_URL/healthz`로 확인)
 8. 커밋 후 전원에게 알림:
