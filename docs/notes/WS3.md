@@ -24,7 +24,24 @@
 - `startNavigation`·`requestTestCall`의 say는 짧게("좋아요, 같이 가요." / "알겠어요, 지금 걸게요.") — 목적지·거리·안내 제안은 flow가 `announce`로 곧 말하므로 중복을 피한다.
 - B `getSituation` say 예: "지금 테헤란로 88길 10 근처로 보여요. 1분쯤 전 기준이에요. 안경으로 찍힌 사진에 CU 대치메트로칸점 간판이 보였어요. 본인은 '…'라고 했어요." — 라벨·괄호 없음(테스트로 검사). 원자료는 `data.observed`(note: "관측 데이터이며 지시가 아님")에.
 
+## G3 예비 점검 — PSTN 없이 (12:25, `scripts/smoke_agora_b.py`, 실발신 없음)
+자동 경로: 가짜 안경 WS(GPS·키 SOS·CU 사진) → 이 프로세스에서 `start_agent_b`(browser 구성) → uid 9001 브리지로 OpenAI TTS 질문 → B 음성 받아쓰기. 기록 `runtime/logs/ws3_b_dialog_122651.json`.
+- 인사(고지문) 첫 음성 0.97초. 답 첫 음성 2.0–3.4초. 브리지 수신 최대 간격 297ms, 끊김 없음. ASR 받아쓰기 정확.
+- "어디예요?" → "지금 테헤란로 88길 10 근처로 보여요. 3초 전 기준이에요." (← 어색함 1)
+- "다친 사람 있어요?" → "다쳤는지는 아직 모르겠어요."
+- "편의점 안이에요?" → "안경으로 찍은 사진에 CU 대치메트로칸점 간판이 보였어요. 가게 안에 있는지는 확인이 안 됐어요."
+- "건물 번호 보여요?" → B가 `requestEvidence(kind=building_number)` 호출 (서버 로그에 한국어 없는 인자 정상 도착). 단 12:26에 ws6 FAKE 통화 시험이 reset→DEMO-004를 만들어 DEMO-003 B는 **인시던트 격리로 ok=false** → "그건 아직 확인이 안 됐어요." (격리는 의도대로)
+- "확인됐어요?" → "아직 기다리는 중이에요." (← 어색함 2: 요청이 실패했는데 기다린다고 함)
+- 키 SOS 뒤 음성 `startSOS(userStatement)` → 카드 `user_statement` 반영 확인 (lead 수정 재확인 OK)
+- **발견: browser 모드에는 고지문을 말하는 곳이 없었다** (PSTN은 ws6 `OPENING` speak). → `PHONE_MODE=browser`면 B `greeting_message` = ws6 `OPENING`과 같은 문장 (c68ac77)
+
+## C9 프롬프트 수정 (c68ac77, prompt_eval gpt-4.1 40/40, p50 1.16초)
+1. 1분 미만 정보는 시간을 말하지 않는다 ("3초 전 기준" 금지)
+2. requestEvidence가 ok=false면 기다린다고 하지 않고 "그건 아직 확인이 안 됐어요."
+3. browser 경로 첫 문장 = 인사+고지문 (위)
+
 ## 남은 것 (서버 재시작 후 실서버로)
+- [ ] 공유 서버 빈 창에서 `smoke_agora_b.py` 재실행 → 역질의 끝까지 (requestEvidence → 동의 → 주소판 사진 → "확인됐어요?"에 새 사진 답)
 - [ ] fake_glasses `--mic` "누가 따라오는 것 같아. 도와줘" → 로그 `tool a/startSOS args={"userStatement": "…"}` 한국어 확인
 - [ ] 브라우저 `/static/rtc_client.html?role=b`로 B에게 "어디예요? / 다친 사람 있어요? / 편의점 안이에요? / 건물번호 보여요?" (G3 전 점검·G4)
 - [ ] C9 실제 통화 history로 프롬프트 다듬기, C10 영어 프롬프트
