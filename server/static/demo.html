@@ -28,7 +28,7 @@ h1 {font-size:clamp(1.35rem,2.1vw,2rem);line-height:1;font-weight:760;letter-spa
 #hud1,#hud2,.detail-value,.note {overflow-wrap:anywhere}
 .agent-detail {padding-top:14px}.detail-value {font-size:clamp(1.16rem,1.55vw,1.85rem);font-weight:540;line-height:1.28;margin:4px 0;letter-spacing:-.035em}.note {font-size:clamp(.93rem,1.06vw,1.18rem)}
 .exchange {background:#0b130d;border-block:1px solid #36543d;padding:14px clamp(12px,1.55vw,28px) 15px}
-.exchange h2,.shared h2 {font-size:clamp(1.45rem,1.95vw,2.2rem);line-height:1.15;letter-spacing:-.045em;font-weight:600}
+.exchange h2,.shared h2,.navigation h2 {font-size:clamp(1.45rem,1.95vw,2.2rem);line-height:1.15;letter-spacing:-.045em;font-weight:600}
 #loopStatus {margin-top:5px;color:var(--accent);font-size:1rem}.flow-direction {display:flex;align-items:center;gap:8px;color:#c9d7ca;font-weight:550;font-size:clamp(.95rem,1.13vw,1.3rem)}
 .flow-direction:last-child {justify-content:flex-end}.arrow {color:var(--accent);font-size:1.65rem;line-height:1}
 .path {margin:15px 0 0}.steps {padding:4px 0 6px 8px;list-style:none}.steps li {position:relative;display:flex;gap:11px;align-items:center;min-height:30px;color:var(--muted);font-size:clamp(.96rem,1.15vw,1.28rem)}
@@ -38,21 +38,42 @@ h1 {font-size:clamp(1.35rem,2.1vw,2rem);line-height:1;font-weight:760;letter-spa
 .steps .current::before {border:2px solid var(--accent);width:10px;height:10px;margin-left:-1px;margin-right:-1px}
 .steps .halt::before {border-radius:0;transform:rotate(45deg);border-color:var(--accent)}
 .loop-result:not(:empty) {border-top:1px solid var(--line);padding-top:9px;margin-top:12px;font-size:1rem;overflow-wrap:anywhere}
-.shared {border-top:1px solid var(--line);margin-top:clamp(20px,2vw,34px);padding-top:18px}.shared .section-head {justify-content:flex-start;align-items:baseline}.section-head #version {color:var(--accent)}
+.shared,.navigation {border-top:1px solid var(--line);margin-top:clamp(20px,2vw,34px);padding-top:18px}.shared .section-head,.navigation .section-head {justify-content:flex-start;align-items:baseline}.section-head #version {color:var(--accent)}
 .facts {display:grid;grid-template-columns:1.05fr 1.05fr 1fr .86fr;gap:clamp(14px,2vw,32px);margin-top:16px}
 .fact {border-left:1px solid var(--line);padding-left:15px}.fact:first-child {border:0;padding-left:0}
 
-.fact .detail-value {font-size:clamp(1.08rem,1.45vw,1.7rem)}.fact .note {font-size:.94rem}
+.fact .detail-value {word-break:keep-all;text-wrap:pretty;font-size:clamp(1.08rem,1.45vw,1.7rem)}.fact .note {font-size:.94rem}
 .history {margin-top:22px;border-top:1px solid var(--line);padding:10px 0}.history summary {cursor:pointer;color:var(--muted)}
 #requests {padding:8px 0 0;list-style:none}#requests li {padding:5px 0;overflow-wrap:anywhere}#requests time {margin-right:12px;color:var(--muted)}
+/* A and B keep their own status under their respective readouts. */
+.agent-detail {display:flex;flex-wrap:wrap;gap:4px 14px;align-items:baseline}
+.agent-detail strong {font-size:clamp(1.12rem,1.45vw,1.7rem)}
+.reply {white-space:pre-wrap;word-break:keep-all;text-wrap:balance;font-size:clamp(1.35rem,2.1vw,2.5rem);line-height:1.23}
+.reply.sent,#target,#distance {color:var(--accent)}
+.route {display:grid;grid-template-columns:1.05fr .67fr 1.75fr;gap:22px;margin-top:13px}
+.route>div {min-width:0}.route .detail-value {font-size:clamp(1.2rem,2vw,2.4rem)}
+.route #distance {font-family:var(--mono);font-variant-numeric:tabular-nums}
+.route #direction {font-size:clamp(1.15rem,1.6vw,1.85rem)}
+.changes {display:flex;align-items:baseline;gap:6px 14px;margin-top:12px;color:var(--muted);font-size:.94rem}
+.changes>span {flex:none}.changes ol {list-style:none;padding:0;display:flex;flex-wrap:wrap;gap:4px 16px}
+.changes li {overflow-wrap:anywhere}.changes time {margin-right:7px}
 footer {margin-top:18px;border-top:1px solid var(--line);padding-top:12px;color:var(--muted);font-size:.88rem;flex-wrap:wrap}
 [hidden],.note:empty,.source:empty {display:none}
-@media (min-width:1600px) {.steps li {min-height:38px}}
+@media (min-width:1600px) {
+  main {max-width:1920px;padding-inline:3vw}
+  .agent-head {margin-bottom:20px}.agent-head h2 {font-size:3.15rem}
+  .conversations {grid-template-columns:minmax(0,1fr) minmax(345px,.64fr) minmax(0,1fr)}
+  .steps li {min-height:36px;font-size:1.4rem}.exchange {padding:18px 26px}
+  #hud0 {font-size:3.1rem}#hud2,.kicker,dt,.status-note,.agent-role {font-size:1.12rem}
+  .reply {font-size:2.55rem}.note,#loopStatus,.loop-result:not(:empty) {font-size:1.16rem}
+  .section-head #version,.navigation #navStatus {font-size:1.27rem}
+  .changes,.fact .note {font-size:1.04rem}
+}
 @media (min-width:901px) and (max-height:760px) {header {padding:13px 0}.incident-bar {padding:10px 0 12px}.shared {margin-top:18px}.agent-head {margin-bottom:12px}}
 @media (max-width:900px) {
   .conversations {grid-template-columns:1fr 1fr;grid-template-areas:"a b" "loop loop";gap:16px}
   .exchange {display:grid;grid-template-columns:1fr 2fr;gap:0 16px;align-items:center}.path {margin:0}.loop-result {grid-column:1/-1}
-  .facts {grid-template-columns:1fr 1fr}.fact:nth-child(odd) {padding-left:0;border:0}
+  .route {grid-template-columns:1.1fr .65fr 1.4fr}.facts {grid-template-columns:1fr 1fr}.fact:nth-child(odd) {padding-left:0;border:0}
 }
 @media (max-width:570px) {
   main {padding-inline:15px}header {padding:14px 0}.identity {gap:10px}.drill,#feed {font-size:.83rem}
@@ -60,6 +81,8 @@ footer {margin-top:18px;border-top:1px solid var(--line);padding-top:12px;color:
   .conversations {gap:14px 10px}.agent-head {gap:8px;margin-bottom:9px}.agent-head h2 {font-size:1.4rem}.agent-id {font-size:2.45rem}
   .agent-role,.kicker {font-size:.8rem}.readout {padding:9px;min-height:135px}.meta {align-items:flex-start;flex-direction:column;gap:2px}
   .big {font-size:1.3rem;margin-top:8px}#hud1,#hud2,.note,.source {font-size:.88rem}.status-note {font-size:.82rem}
+  .route {grid-template-columns:1fr auto;gap:8px 12px}.route #instructionField {grid-column:1/-1}
+  .changes {display:block}.changes ol {display:block}.agent-detail strong {font-size:1rem}
   .agent-detail {padding-top:8px}.detail-value {font-size:1rem}.exchange {grid-template-columns:.8fr 1.3fr;padding:12px}
   .steps li {min-height:24px}.facts {gap:14px 12px}.fact {padding-left:9px}.shared {padding-top:14px}.fact .detail-value {font-size:1.03rem}
 }
@@ -81,10 +104,7 @@ footer {margin-top:18px;border-top:1px solid var(--line);padding-top:12px;color:
       <div class="meta"><span class="kicker">안경 HUD</span><time id="hudTime"></time></div>
       <p class="big" id="hud0">첫 HUD 대기</p><p id="hud1"></p><p id="hud2"></p>
     </div>
-    <div class="agent-detail"><div class="meta"><span class="kicker">Navigation</span><span class="status-note" id="navStatus">안내 전</span></div>
-      <p class="detail-value" id="target">목적지 대기</p><p class="note" id="direction"></p>
-      <p class="note" id="glasses">안경 제어 채널 대기</p>
-    </div>
+    <div class="agent-detail"><span class="note" id="glasses">○ 안경 제어 대기</span><span class="note" id="agentA"></span></div>
   </section>
 
   <section class="exchange" aria-labelledby="roundtrip">
@@ -92,7 +112,8 @@ footer {margin-top:18px;border-top:1px solid var(--line);padding-top:12px;color:
     <div class="path">
       <div class="flow-direction"><span class="arrow" aria-hidden="true">←</span><span>B의 확인 요청</span></div>
       <ol class="steps" aria-label="역질의 진행 순서">
-        <li>B 질문</li><li>A 착용자 동의</li><li>A 추가 촬영</li><li>B 답변 근거 갱신</li>
+        <li>B 질문</li><li>A 착용자 동의</li><li>안경 추가 촬영</li>
+        <li><span id="cardStep">카드 갱신</span></li><li><span id="replyStep">B 답변</span></li>
       </ol>
       <div class="flow-direction"><span>A의 새 관측</span><span class="arrow" aria-hidden="true">→</span></div>
     </div>
@@ -102,12 +123,22 @@ footer {margin-top:18px;border-top:1px solid var(--line);padding-top:12px;color:
   <section class="agent agent-b" aria-labelledby="responder">
     <div class="agent-head"><span class="agent-id" aria-hidden="true">B</span><div><p class="agent-role">Agent B · Responder</p><h2 id="responder">전화 상대</h2></div></div>
     <div class="readout">
-      <div class="meta"><span class="kicker">Phone call</span><time id="callTime"></time></div>
-      <p class="big" id="callStatus">○ 통화 전</p><p class="note" id="callMode"></p>
+      <div class="meta"><span class="kicker" id="replyStatus">B 답변 대기</span><time id="replyTime"></time></div>
+      <p class="big reply" id="replyText">확인 요청 대기</p>
     </div>
-    <div class="agent-detail"><span class="kicker">Agora sessions</span><p class="detail-value" id="sessions">세션 등록 대기</p></div>
+    <div class="agent-detail"><strong id="callStatus">○ 통화 전</strong><span class="note" id="callMode"></span><time class="note" id="callTime"></time><span class="note" id="agentB"></span></div>
   </section>
 </div>
+
+<section class="navigation" aria-labelledby="navTitle">
+  <div class="section-head"><h2 id="navTitle">길안내</h2><span class="status-note" id="navStatus">안내 전</span></div>
+  <dl class="route">
+    <div><dt>목적지</dt><dd class="detail-value" id="target">목적지 대기</dd></div>
+    <div id="distanceField" hidden><dt id="distanceLabel">남은 거리</dt><dd class="detail-value" id="distance"></dd></div>
+    <div id="instructionField" hidden><dt>다음 안내</dt><dd class="detail-value" id="direction"></dd></div>
+  </dl>
+  <div class="changes" id="changes" hidden><span>최근 목적지 교체</span><ol id="changesList"></ol></div>
+</section>
 
 <section class="shared" aria-labelledby="cardTitle">
   <div class="section-head"><h2 id="cardTitle">공유 상황 카드</h2><span id="version"></span></div>
@@ -133,27 +164,39 @@ const simulated = input === "training" || input === "phone";
 const clock = new Intl.DateTimeFormat("en-GB", {hour:"2-digit",minute:"2-digit",second:"2-digit",hour12:false});
 const at = ms => Number.isFinite(ms) && ms > 0 ? clock.format(ms) : "";
 const navText = {none:"안내 전",candidates:"후보 조회",active:"안내 중",paused:"안내 일시정지",arrived_pending_confirm:"도착 확인 대기",confirmed:"착용자 도착 확인"};
-const pauseText = {low_accuracy:"GPS 정확도 부족",route_unavailable:"경로 조회 실패",static_mode:"시설명·직선거리 안내"};
 const callText = {none:"○ 통화 전",requested:"◌ 발신 요청",queued:"◌ 발신 대기",initiated:"◌ 발신 시작",ringing:"◌ 수신음 울림","in-progress":"● 통화 연결",completed:"✓ 통화 종료",busy:"△ 통화 중 신호","no-answer":"△ 응답 없음",failed:"△ 연결 실패",canceled:"○ 발신 취소",rejected:"△ 수신 거절"};
 const kindText = {building_number:"건물번호",sign:"간판",surroundings:"주변 모습"};
 const evidenceText = {asked_wearer:"동의 대기",capturing:"촬영 중",answered:"새 카드 반영",declined:"착용자 거절",failed:"추가 확인 실패",expired:"시간 만료"};
 function showExchange(requests, observations, enabled) {
   const req = requests.at(-1);
   const status = req?.status;
-  put("loopStatus", req ? (kindText[req.kind] || "추가 확인") + " · " + (evidenceText[status] || "상태 확인 중")
+  const sent = Number.isFinite(req?.reply_sent_at) && req.reply_sent_at > 0;
+  const progress = status === "answered" && sent ? "B 답변 전송" : evidenceText[status] || "상태 확인 중";
+  put("loopStatus", req ? (kindText[req.kind] || "추가 확인") + " · " + progress
                          : enabled === false ? "역질의 꺼짐" : "요청 대기");
-  const stages = Array.from(document.querySelectorAll(".steps li"));
+  const photo = req?.observation_request_id && observations.find(o => o.request_id === req.observation_request_id);
+  const version = req?.card_version;
+  const updated = Number.isInteger(version) && version > 0;
+  put("cardStep", updated ? "카드 v" + (version - 1) + " → v" + version : "카드 갱신");
+  put("replyStep", sent ? "B 답변 전송" : req?.reply_text ? "B 답변 · 미전송" : "B 답변");
+  put("replyStatus", sent ? "B 답변 전송" : req?.reply_text ? "B 답변 준비 · 미전송" : "B 답변 대기");
+  const checking = status === "asked_wearer" || status === "capturing";
+  put("replyText", req?.reply_text || (req ? (checking ? "추가 확인 중" : "전송 확인 대기") : "확인 요청 대기"));
+  put("replyTime", sent ? at(req.reply_sent_at) : "");
+  el("replyText").classList.toggle("sent", sent);
+  const stages = document.querySelectorAll(".steps li");
   const marks = {
-    asked_wearer:["done","current","",""], capturing:["done","done","current",""],
-    answered:["done","done","done","done"], declined:["done","halt","",""],
-    expired:["done","halt","",""], failed:["done","","halt",""]
+    asked_wearer:["done","current",""], capturing:["done","done","current"],
+    answered:["done","done","done"], declined:["done","halt",""],
+    expired:["done","halt",""], failed:["done",req?.observation_request_id ? "done" : "",photo ? "done" : "halt"]
   }[status] || [];
+  marks[3] = updated || status === "answered" ? "done" : "";
+  marks[4] = sent ? "done" : req?.reply_text ? "current" : "";
   for (const [n, node] of stages.entries()) {
     node.className = marks[n] || "";
     if (marks[n] === "current") node.setAttribute("aria-current","step");
     else node.removeAttribute("aria-current");
   }
-  const photo = req?.observation_request_id && observations.find(o => o.request_id === req.observation_request_id);
   put("loopResult", photo ? photo.summary : "");
   el("history").hidden = !requests.length;
   put("historyTitle", "역질의 기록 · " + requests.length + "건");
@@ -166,9 +209,66 @@ function showExchange(requests, observations, enabled) {
   }
   el("requests").replaceChildren(rows);
 }
+let lastIncident = null;
+let lastTarget = null;
+let changes = [];
+function trackDestination(incident, observedAt) {
+  const key = incident ? incident.incident_id + "/" + incident.started_at : null;
+  const target = incident?.nav?.target;
+  if (key !== lastIncident) {
+    changes = [];
+    lastTarget = null;
+    lastIncident = key;
+  }
+  if (lastTarget && target?.id && lastTarget.id !== target.id) {
+    changes = [{from:lastTarget.name, to:target.name, time:observedAt}, ...changes].slice(0,3);
+  }
+  lastTarget = target?.id ? {id:target.id, name:target.name} : null;
+  el("changes").hidden = !changes.length;
+  const rows = changes.map(change => {
+    const row = document.createElement("li"), stamp = document.createElement("time");
+    stamp.textContent = at(change.time);
+    stamp.title = "상황판 관측 시각";
+    row.append(stamp, change.from + " → " + change.to);
+    return row;
+  });
+  el("changesList").replaceChildren(...rows);
+}
+function showNavigation(incident, hud, observedAt) {
+  const nav = incident?.nav, target = nav?.target;
+  const last = nav?.last;
+  let status = navText[nav?.status || "none"] || "상태 확인 중";
+  let direction = "", distance = null, distanceLabel = "남은 거리";
+  if (target && last && (!last.facility || last.facility.id === target.id) &&
+      (nav.status === "active" || nav.status === "paused")) {
+    const finding = hud?.lines?.some(line => ["도보 경로 확인 중","Finding route"].includes(line));
+    if (last.paused_reason === "low_accuracy") {
+      status = "위치 정확도 낮음 · 안내 일시정지";
+    } else if (last.off_route) {
+      status = finding ? "경로 이탈 · 경로 재조회 중" : "경로 이탈 · 안내 일시정지";
+    } else if (last.paused_reason === "static_mode" || last.paused_reason === "route_unavailable" || nav.status === "paused") {
+      status = last.paused_reason === "static_mode" ? "방향 안내 없음" :
+               last.paused_reason === "route_unavailable" ? "도보 경로 조회 실패" : "도보 경로 확인 중";
+      distanceLabel = "직선 거리";
+      distance = last.remaining_m;
+    } else {
+      direction = last.next_instruction || "";
+      distance = last.remaining_m;
+    }
+  }
+  const hasDistance = Number.isFinite(distance) && distance >= 0;
+  put("navStatus", status);
+  put("target", target?.name || "목적지 대기");
+  put("distanceLabel", distanceLabel);
+  put("distance", hasDistance ? Math.round(distance) + " m" : "");
+  el("distanceField").hidden = !hasDistance;
+  put("direction", direction);
+  el("instructionField").hidden = !direction;
+  trackDestination(incident, observedAt);
+}
 function render(s) {
   const i = s.incident, card = i?.card, visual = card?.visual, fix = card?.location || s.last_gps;
-  const nav = i?.nav, last = nav?.last, call = i?.call, cfg = s.settings || {};
+  const call = i?.call, cfg = s.settings || {};
   const mockGps = simulated || cfg.gps_mode === "mock" || fix?.source === "simulated_gps";
   const modes = [];
   if (mockGps) modes.push("모의 GPS");
@@ -184,18 +284,15 @@ function render(s) {
   for (let n = 0; n < 3; n++) put("hud" + n, lines[n] || "");
   put("hudTime", at(hud?.ts));
   el("lens").classList.toggle("warn", hud?.level === "warn");
-  put("navStatus", navText[nav?.status || "none"] || "상태 확인 중");
-  put("target", nav?.target?.name || "목적지 대기");
-  const direction = last?.paused_reason ? pauseText[last.paused_reason] : last?.next_instruction;
-  put("direction", [direction, Number.isFinite(last?.remaining_m) ? "남은 " + Math.round(last.remaining_m) + " m" : ""].filter(Boolean).join(" · "));
+  showNavigation(i, hud, s.time);
 
   const browser = (call?.mode || cfg.phone_mode) === "browser";
   const status = call?.status || "none";
   put("callStatus", browser && status === "requested" ? "◌ 연결 요청" : callText[status] || "상태 확인 중");
   put("callMode", browser ? "브라우저 음성" : "동의된 테스트 전화망");
   put("callTime", at(call?.updated_at));
-  const registered = [s.agent_a?.id ? "A 등록" : null, call?.agent_b_id ? "B 등록" : null].filter(Boolean);
-  put("sessions", registered.join(" · ") || "세션 등록 대기");
+  put("agentA", s.agent_a?.id ? "A 세션 등록" : "A 세션 대기");
+  put("agentB", call?.agent_b_id ? "B 세션 등록" : "B 세션 대기");
   put("glasses", s.glasses_connected ? "● 안경 제어 채널 연결" : "○ 안경 제어 채널 대기");
 
   put("version", card ? "v" + card.session_version : "");
@@ -219,6 +316,7 @@ async function poll() {
     if (!res.ok) throw new Error();
     render(await res.json()); put("feed","● 상태 수신 중"); el("feed").classList.remove("offline");
   } catch {
+    lastTarget = null;
     put("feed","△ 수신 중단 · 마지막 수신 화면"); el("feed").classList.add("offline");
   } finally { setTimeout(poll, Math.max(100,1000-(performance.now()-start))); }
 }

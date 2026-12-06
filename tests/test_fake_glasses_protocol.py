@@ -288,3 +288,55 @@ async def test_fake_upload_matches_available_photo_router(tmp_path, monkeypatch)
         await glasses.capture({"request_id": "capture-test", "purpose": "initial"})
     assert seen == [("capture-test", "phone_camera")]
     assert json.loads(ws.sent[-1])["ok"] is True
+
+
+def test_projector_reply_receipt_and_destination_history(tmp_path):
+    """카드 반영·B 전송을 구분하고 GPS 약화나 인시던트 교체 때 이전 안내를 지운다."""
+    from pathlib import Path
+    import shutil
+    import subprocess
+
+    chrome = shutil.which("chromium") or shutil.which("google-chrome")
+    if not chrome:
+        mac_chrome = Path("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
+        if not mac_chrome.is_file():
+            pytest.skip("프로젝터 회귀 확인용 Chrome 미설치")
+        chrome = str(mac_chrome)
+
+    html = (demo.STATIC / "demo.html").read_text()
+    offline = "<script>window.fetch = () => new Promise(() => {});</script>"
+    checks = """
+        const req = {status:"answered", kind:"building_number", card_version:3,
+                     reply_text:"사진에 10이 보여요.", reply_sent_at:null};
+        const target = {id:"first", name:"첫 목적지"};
+        const nav = {status:"active", target, last:{facility:target, remaining_m:45, next_instruction:"직진"}};
+        const state = {incident:{incident_id:"DEMO-001", started_at:1, nav, evidence:[req],
+                                 card:{session_version:9}}, time:1000};
+        function check(ok, message) { if (!ok) throw Error(message); }
+        try {
+          render(state);
+          check(el("cardStep").textContent === "카드 v2 → v3", "관측 버전");
+          check(el("replyStatus").textContent.includes("미전송"), "미전송 표시");
+          req.reply_sent_at = 1100;
+          nav.target = nav.last.facility = {id:"second", name:"다음 목적지"};
+          render(state);
+          check(el("replyStep").textContent === "B 답변 전송", "전송 영수증");
+          check(el("changesList").children.length === 1, "목적지 교체");
+          nav.status = "paused"; nav.last.paused_reason = "low_accuracy";
+          render(state);
+          check(el("distanceField").hidden && el("instructionField").hidden, "약한 GPS");
+          check(el("changesList").children.length === 1, "같은 목적지");
+          state.incident.incident_id = "DEMO-002";
+          render(state); check(el("changes").hidden, "새 인시던트");
+          document.body.dataset.verdict = "PASS";
+        } catch (err) { document.body.dataset.verdict = err.message; }
+    """
+    page = tmp_path / "projector.html"
+    page.write_text(html.replace("</head>", offline + "</head>").replace("</body>", "<script>" + checks + "</script></body>"))
+    result = subprocess.run(
+        [chrome, "--headless", "--disable-background-networking", "--no-first-run",
+         f"--user-data-dir={tmp_path / 'profile'}", "--window-size=1920,1080", "--dump-dom", page.as_uri()],
+        capture_output=True, text=True, timeout=20, check=True,
+    )
+    body = result.stdout.partition("<body")[2].partition(">")[0]
+    assert 'data-verdict="PASS"' in body, body
