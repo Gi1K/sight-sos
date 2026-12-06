@@ -238,7 +238,7 @@ async def test_auto_call_countdown_fires_once_and_can_be_cancelled(env, monkeypa
     await _settle()
     r = await flow.cancel_auto_call()
     assert r["ok"] and inc2.pending_question is None
-    assert ["자동 신고 취소됨", "", ""] in env.huds
+    assert any("자동 신고 취소됨" in h for h in env.huds)  # 길안내 중이면 3번째 줄
     await asyncio.sleep(2.3)
     assert calls == [inc.incident_id]  # 취소 뒤 발신 없음
     assert (await flow.cancel_auto_call())["ok"] is False
