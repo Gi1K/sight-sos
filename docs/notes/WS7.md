@@ -39,3 +39,4 @@
 - `uv run python scripts/e2e_fake.py` 첫 실행은 안경 WS 연결에서 중단. WS2 라우터가 붙은 직후 다시 실행해 hello_ack·GPS까지 통과했고, 당시 아직 없던 WS3 `startSOS`에서 HTTP 404를 받았다.
 - **12:08:18–12:08:21 KST, 키 SOS 게이트 PASS**. 가짜 안경으로 `:8000/ws/glasses` 접속 → hello_ack·GPS → 키 SOS → capture(initial) → CU JPEG 업로드 성공. 같은 촬영 ID의 실제 VLM 관측이 `DEMO-001`의 v1 → v2 카드에 ‘CU 대치메트로칸점’으로 반영됐다. 상태는 `analyzed / call_consent / call.status=none`. hello HUD의 수신 3줄과 스냅샷 일치. 마지막 `/api/state.hud`는 `{"lines":["사진 확인됨","신고 전화 걸까요?",""],"level":"info","ts":1796526501418}`이었으며, Chrome에 표시된 3줄·12:08:21 갱신 시각도 확인했다.
 - 발표 상황판은 안경 A와 전화 B 사이에 역질의 왕복을 표시한다. 착용자 동의·촬영·답변 근거 갱신·거절, HUD null, 연결 끊김·복구는 브라우저에 시험 상태를 주입해 검증했다. 1440·1280·768·390px 폭에서 A/B와 역질의 진행이 첫 화면 안에 들어왔으며 가로 넘침이 없었다.
+- WS1의 DEMO-002 스모크 종료 신호 뒤 `glasses_connected=false`, 통화 상태 none을 확인했다. `POST /api/reset` HTTP 200으로 DEMO-002 종료·next_seq=3 확인. 다음 무발신 실행은 WS 연결·GPS 통과 후 아직 미탑재된 `/tools/a/startSOS`에서 HTTP 404. 런북에 같은 인증 헤더를 사용하는 초기화 명령과 회차별 로그 순번을 반영했다.

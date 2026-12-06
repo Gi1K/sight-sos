@@ -85,6 +85,12 @@ bash scripts/check_all.sh
 
 첫 명령은 로컬 계약 서버로 실행한다. 두 번째 명령은 전체 pytest와 현재 존재하는 Agora·VLM·TMAP·브리지 스모크를 실행하고 개별 결과를 요약한다. 이들 스모크는 외부 서비스를 사용할 수 있다.
 
+회차 사이에는 이전 담당자의 종료 신호를 받고 통화·안경 연결을 닫은 뒤, `X-Glasses-Token` 헤더로 `POST /api/reset`을 한 번 호출한다. 서버는 인시던트 순번을 유지하고 응답의 `closed`와 `next_seq`로 인계 결과를 알려 준다.
+
+```bash
+uv run python -c 'import httpx; from server.config import settings; r = httpx.post("http://127.0.0.1:8000/api/reset", headers={"X-Glasses-Token": settings.GLASSES_TOKEN}); print(r.raise_for_status().json())'
+```
+
 무발신 통합 시나리오는 `EVIDENCE_ENABLED=1`, `NAV_MODE=tmap`, `GPS_MODE=live`를 사용한다. 가짜 안경 터미널을 `q`로 닫고 새 인시던트를 시작할 수 있는 상태에서 실행한다. E2E가 자신의 가짜 안경을 직접 연결한다.
 
 ```bash
@@ -122,11 +128,11 @@ uv run python scripts/e2e_fake.py --call
 | 48–55초 | 같은 모의 GPS에서 훈련용 표지를 교체해 새 촬영·카드의 변화를 보여 준다. 가림 표지에서는 점포를 미확인으로 둔다. |
 | 55–60초 | “One AI walks with you. The other speaks for you.” 모의 신고와 사용한 예비안을 화면에 표시한다. |
 
-G3 뒤 두 번 리허설한다. 서버를 다시 띄우면 이전 인시던트 ID의 로그 파일 끝에 새 기록이 추가될 수 있다. 아래는 매번 재기동한 서버에서 첫 인시던트를 녹화하는 예다. **시작 전** 첫 줄 번호를 기록한다. 두 번째 회차는 `take-2`를 사용한다.
+G3 뒤 두 번 리허설한다. **시작 전** 초기화 응답의 `next_seq`에 맞춰 로그 파일을 고르고 첫 줄 번호를 기록한다. 아래는 다음 순번이 3인 예다. 두 번째 회차는 `take-2`와 그 회차의 순번을 사용한다.
 
 ```bash
 take_dir=runtime/recordings/take-1
-incident_log=runtime/logs/DEMO-001.jsonl
+incident_log=runtime/logs/DEMO-003.jsonl
 mkdir -p "$take_dir"
 first_line=1
 if [ -f "$incident_log" ]; then first_line=$((1 + $(wc -l < "$incident_log"))); fi
