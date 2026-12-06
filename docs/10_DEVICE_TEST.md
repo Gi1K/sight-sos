@@ -90,6 +90,13 @@ aix install glasses/seoul-guide.aix
 | 자가진단 앱: HTTP·웹소켓·권한·보고서 전송 | `aix preview` | ✅ 1회 끝까지 통과. 미리보기 웹 런타임은 `time not implemented` 패닉으로 중간에 멈추는 일이 잦다 → 미리보기 빌드(`make_config.py --preview`)는 카메라·웹소켓을 건너뛴다. **기기 빌드는 전부 켠다** |
 | 서버 진단 창구 (보고서·사진·WS·토큰·로그 토큰 가림) | `uv run pytest tests/test_diag.py` | ✅ |
 
+## 네트워크 (시연 포함)
+
+- 안경은 **직접 인터넷**이 필요하다: 음성(Agora WebRTC)·사진·GPS·HUD(ngrok 서버). Mac과 같은 네트워크일 필요는 없다 (둘 다 클라우드·ngrok 경유).
+- 실내 = 행사장 Wi-Fi (Mac에서 Agora 음성 실측 OK). **야외 길안내 = 휴대폰 핫스팟(LTE/5G)** — 탭이 Wi-Fi 전용이면 폰으로.
+- 블루투스 중계(안경 → 폰 → 인터넷)는 HTTPS만 문서로 확인됨. **WebRTC 음성은 미확인 → 시연에 쓰지 않는다.**
+- 시연 전 자가진단 앱의 `device.conn`(type·transport)과 HTTP·웹소켓 지연으로 확인.
+
 ## 예비안 요약 (기기를 끝내 못 받으면)
 
 - 음성: `GLASSES_AUDIO=browser` (노트북 브라우저가 안경 역할, uid 8001).
