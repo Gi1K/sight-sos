@@ -121,6 +121,12 @@ footer {margin-top:18px;border-top:1px solid var(--line);padding-top:12px;color:
   .shared {padding-top:11px;margin-top:12px}
   .facts {margin-top:10px}
 }
+@media (min-width:1500px) {
+  .agent-a {position:relative}
+  .agent-a > .agent-detail {position:absolute;right:0;top:2px;align-items:flex-end;flex-direction:column;gap:2px;padding:0}
+  .agent-a > .agent-detail .note {font-size:1rem}
+  .readout .big {margin-top:6px}
+}
 /* OBS 캔버스: 상단 960×756씩, 하단 전체 폭 324px (1920×1080 기준). */
 #recordCanvas {display:none}
 html.record,html.record body {background:#000;overflow:hidden}
@@ -265,7 +271,7 @@ html.record,html.record body {background:#000;overflow:hidden}
   </dl>
 </section>
 <details class="history" id="history" hidden><summary id="historyTitle">역질의 기록</summary><ol id="requests"></ol></details>
-<footer><span id="sync">마지막 수신 대기</span><a href="/static/rtc_client.html">브라우저 음성 ↗</a></footer>
+<footer><span id="sync">마지막 수신 대기</span><a id="recordLink" href="?mode=record">OBS 녹화 화면 ↗</a><a href="/static/rtc_client.html">브라우저 음성 ↗</a></footer>
 </main>
 <section id="recordCanvas" aria-label="OBS 녹화 화면">
   <div class="rec-camera" aria-label="아이폰 카메라 합성 자리"></div>
@@ -460,7 +466,8 @@ if (recordMode) {
   tick(); setInterval(tick, 200);
 }
 const simulated = input === "training" || input === "phone";
-const clock = new Intl.DateTimeFormat("en-GB", {hour:"2-digit",minute:"2-digit",second:"2-digit",hour12:false});
+if (simulated) el("recordLink").href = "?mode=record&input=" + encodeURIComponent(input);
+const clock = new Intl.DateTimeFormat("en-GB", {timeZone:"Asia/Seoul",hour:"2-digit",minute:"2-digit",second:"2-digit",hour12:false});
 const at = ms => Number.isFinite(ms) && ms > 0 ? clock.format(ms) : "";
 const navText = {none:"안내 전",candidates:"후보 조회",active:"안내 중",paused:"안내 일시정지",arrived_pending_confirm:"도착 확인 대기",confirmed:"착용자 도착 확인"};
 const callText = {none:"○ 통화 전",requested:"◌ 발신 요청",queued:"◌ 발신 대기",initiated:"◌ 발신 시작",ringing:"◌ 수신음 울림","in-progress":"● 통화 연결",completed:"✓ 통화 종료",busy:"△ 통화 중 신호","no-answer":"△ 응답 없음",failed:"△ 연결 실패",canceled:"○ 발신 취소",rejected:"△ 수신 거절"};
