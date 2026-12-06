@@ -49,10 +49,12 @@
 ### 12:54–12:57 실통화 G3·G4 (사람 직접 승인, 수신자 본인·허용 목록 첫 번호)
 - 1통째 say (ws6): 12:54:41 발신, createCall 201 **recording=False**, initiated→ringing +2.7s→in-progress +9.1s→completed +19.3s normal_clearing, 10초. StatusCallback·voiceml 서명 통과
 - 2통째 bridge, DEMO-002 (ws7 가짜 안경: SOS→CU 사진→카드 v2 "CU 대치메트로칸점", 공식 목록 일치):
-  - SOS→카드 v2 3.5초 / 발신 queued→ringing 2.1초→in-progress 8.1초 / 스트림 시작→B 고지 첫 음성 2.0초
+  - SOS→카드 v2 3.5초 / 발신 queued→ringing 2.1초→in-progress 8.1초 / B 고지 첫 음성: 받은 지 약 4.4초(스트림 시작 +3.64초, ws6 측정 — 서버 로그 opening_spoken +2.0초는 speak 요청 시점)
   - 역질의: B `requestEvidence(building_number)` → A 동의(ws7이 `/tools/a/answerEvidenceRequest` 대신 호출 — 실안경·A 음성 아님) → 증거 촬영·업로드 → 카드 v7 "10 테헤란로88길" (판독 2.8초) → B에게 "방금 찍은 사진에 건물번호 10이라고 적혀 있어요." **speak 성공(reply_sent_at)**. 요청→B 송신 3.8초
   - completed normal_clearing, 약 90초. A에게 "모의 신고 전화가 끝났어요. 90초쯤 통화했어요." (F8), B history 저장
 - 수신자 확인 필요: 1통째 고지문 청취, 2통째 B 말투·역질의 답이 통화에서 들렸는지
 - 발견·조치: 스모크 bridge는 request_call을 거치지 않아 통화 중에도 pending_question=call_consent가 남음 → in-progress 때 비우도록 수정(다음 재시작 반영)
 - 리스크: 서버 재시작마다 seq가 1부터라 `runtime/logs/DEMO-00n.jsonl`에 여러 회차가 이어 붙음 → 발표 지표는 `metrics.py --last`, 녹화 회차 전 로그 폴더 비우기(사람)
   - 증거 보관(ws7): runtime/ws7-call-20261206-125522/{state-final.json,incident.jsonl}, 요청 id 700f7250, reply_sent_at=1796529416010
+  - ws6 추가: 질문 4개에 카드 사실·'아직 모르겠어요'로 답, 역질의 '잠깐만요, 본인한테 확인해 볼게요.' → 2.8초 뒤 답, 브리지 유실 0·160바이트·clear 0회. 상세 docs/notes/WS6.md '실통화 결과'
+  - B 다듬을 것(ws3에 전달): ASR 단어 목록이 상대 발화에 섞임, '더 궁금한 게 있으면 말씀해 주세요' 맺음말, 'CU, 대치메트로칸점' 쉼표 끊김
