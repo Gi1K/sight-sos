@@ -95,5 +95,12 @@ uv run python scripts/smoke_call.py --mode bridge
 - 출동·접수는 말하지 않는다. `told`는 B 대화 이력에 B 발화가 2개 이상(고지문 + 답)인지로 정하면 된다. `duration_s`는 status 콜백의 `Duration`.
 - 지금 `flow.on_call_status`가 "신고 전화가 끝났어요."를 말하므로 중복을 피하려고 내 쪽에서는 말하지 않는다. lead가 원하면 그 문장을 이 함수로 바꾸면 된다 (`on_call_status` 인자에 길이가 없어서 계약 변경이 필요).
 
-## 실통화 결과
-(아직 없음 — 사람이 '실통화 시작'을 주면 say → bridge, 상태 흐름·지연·B 첫 문장·`recording` 값을 여기에)
+## 실통화 결과 (12/6, 사람 승인 후 · 수신 = allowlist 첫 번호)
+### 1통째 — `smoke_call.py --mode say` (12:54:41 발신)
+- createCall 201, `status=queued`, **`recording=False`** → `Record:false`로 녹음이 실제로 꺼진다 (종료 뒤 `get_call`도 `recording: false`).
+- 상태 흐름(StatusCallback, 모두 서명 통과): `initiated` +0.1s → `ringing` +2.7s → `in-progress` +9.1s(받음) → `completed` +19.3s, `normal_clearing`, 통화 10초.
+- `/phone/voiceml`: 받은 지 0.2초 뒤 요청, 서명 통과(`?mode=say` 쿼리 포함 URL), `Direction=outbound`, `CallStatus=in-progress` → 고지문 `<Say>` + `<Hangup/>`.
+- 고지문이 실제로 들렸는지는 수신자(사람) 확인 필요 — 서버에서는 통화 10초·정상 종료까지만 보인다.
+
+### 2통째 — `--mode bridge` (G3)
+(1통째 종료 30초 뒤 + ws7 '준비' 신호 뒤에 발신 — 결과를 여기에)
