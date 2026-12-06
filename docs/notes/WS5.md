@@ -56,3 +56,12 @@
    ```
 
    `--save` 파일이 있으면 TMAP을 조회하지 않고 저장된 좌표를 재생한다. `--jitter 60`은 진행 방향 기준 좌우 60m 오차를 각각 3프레임씩 유지한다. 첫 점과 끝점은 원래 좌표다. 실제 선분에서 40m 이상 벗어난 GPS 두 개가 연속으로 들어오면 `navigation_route_requested`에 `reroute=true`가 남는다.
+
+### 발표 상황판 리허설
+
+공유 서버에서는 회차 시작 전 `POST /api/reset`을 호출한다. CU 입구 GPS(`37.506902, 127.059673`)에서 새 인시던트를 시작하고 발신 없이 대치으뜸점을 목적지로 선택한다. `/demo?input=training`을 열고 기존 가짜 안경 연결을 닫은 뒤 재생한다.
+
+- **대치으뜸점 정상 도착** `uv run python scripts/gps_replay.py --from f_dd1b6590 --to f_be5ce8e4 --save runtime/ws5_rehearsal.json --speed 20 --accuracy 10` → 남은 거리·다음 안내 갱신 → 도착 확인 대기 → 착용자 도착 확인.
+- **보행 중 이탈·재조회** `uv run python scripts/gps_replay.py --from f_dd1b6590 --to f_be5ce8e4 --save runtime/ws5_rehearsal.json --speed 20 --accuracy 10 --jitter 60` → 연속 이탈 → 경로 재조회(`navigation_route_requested`, `reroute=true`) → 새 도보 경로 수신.
+
+격리 루프백 서버에서 두 명령을 실제 TMAP과 안경 WebSocket으로 검증했다. 정상 보행은 재조회 0회로 도착 확인, 이탈 보행은 약 5.5초에 첫 재조회와 새 경로 수신을 확인했다. 60m 오차를 끝까지 주면 재조회가 반복되며 이번 실행은 6회였다. 로그는 `runtime/ws5-rehearsal-check-122336/`에 있다.
