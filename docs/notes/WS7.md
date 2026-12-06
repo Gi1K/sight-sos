@@ -100,3 +100,7 @@ lead의 WS7 시작 신호 뒤 `POST /api/reset` HTTP 200(`next_seq=1`)으로 시
 - 통화 연결 12:55:50. 12:56:52 B가 건물번호를 요청했다(`700f7250`). `asked_wearer`와 `evidence_consent`를 확인한 뒤 지시된 A 동의 도구를 호출했다. 주소판 JPEG(`e7a26f1f`)의 건물번호 10이 v6 → v7에 반영됐다. 통화 상태 이벤트들이 첫 카드 이후의 버전을 올렸다.
 - 요청 후 2.820초에 카드 관측이 완료됐고, 3.778초에 Agora speak 성공을 확인했다(`reply_sent_at=1796529416010`). 전송 문장은 “방금 찍은 사진에 건물번호 10이라고 적혀 있어요.”였다.
 - 12:57:20 `completed / normal_clearing`에서 안경 연결이 유지된 스냅샷을 저장한 뒤 닫았다. 최종 카드 v8. [종료 순간 상태](../../runtime/ws7-call-20261206-125522/state-final.json) · [안경 종료 후 상태](../../runtime/ws7-call-20261206-125522/state-disconnected.json) · [이번 회차 JSONL](../../runtime/ws7-call-20261206-125522/incident.jsonl) · [서버 원본](../../runtime/logs/DEMO-002.jsonl)
+
+## WS5 지도 패널 편집 인계
+
+WS5와 `demo.html`에서 `WS5 MAP START/END`로 표시한 CSS·HTML·JS 세 구역을 나눴다(`4a2d284`). 지도는 길안내 요약 아래, 공유 상황 카드 위에 들어간다. WS5가 지도 구역을 커밋할 때까지 파일 편집은 WS5가 맡는다. WS7이 관리하는 1초 폴링은 성공한 스냅샷마다 `document`에 `sightsos:state` 이벤트를 한 번 보낸다. Chrome에서 두 번의 조회에 두 스냅샷을 받았으며 상황판 회귀 시험 2개가 통과했다.
