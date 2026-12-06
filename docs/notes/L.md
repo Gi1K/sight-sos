@@ -76,7 +76,7 @@
 | 목적지 변경(말로) | ✅ 켜짐 | E2E 다른 건물 목적지·HUD 교체 PASS |
 | 상황판 지도 | ✅ 켜짐 | `/api/nav/route` 200, 상황판 지도(ws5 e2d949c) |
 | 자동 신고 카운트다운 | ⏸ 꺼 둠 (`AUTO_CALL=0`) | 코드·테스트·A 프롬프트(취소 10/10) 완료, 실음성 '취소' 미확인. 켜려면 `.env AUTO_CALL=1` + 재시작 → SOS마다 10초 뒤 허용 번호로 실발신 |
-| 실통화 B (PSTN) | ✅ 켜짐, 사람 신호 때만 | 12:55 실통화 PASS, recording=False, 고지 첫 음성 ≈2.2–4.4초 |
+| 실통화 B (PSTN) | ✅ 켜짐, 사람 신호 때만 | 13:54 재시작(af62688)에 ws6 벨 울리는 동안 브리지·고지문 미리 준비 반영(가짜 전화 첫 음성 0.0–1.8초, 실PSTN 미확인 — 이상하면 `PHONE_PREPARE=0` + 재시작).  12:55 실통화 PASS, recording=False, 고지 첫 음성 ≈2.2–4.4초 |
 | 역질의 (B 질문→A 동의→촬영→B 답) | ✅ 켜짐 (`EVIDENCE_ENABLED=1`) | 실통화 중 PASS(요청→B 송신 3.8초). 실안경 음성 동의는 오늘 처음 |
 | 도착 확인 | ✅ 켜짐 | E2E arrived_pending_confirm→confirmed |
 | GPS | `GPS_MODE=live` | (0,0)·범위 밖은 무시(서버·안경 둘 다). 밖에서 좌표가 안 오면 예비: `GPS_MODE=mock MOCK_LAT=37.505071 MOCK_LNG=127.064157` + 재시작 |
