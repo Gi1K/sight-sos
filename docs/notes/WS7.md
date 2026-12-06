@@ -32,3 +32,10 @@
 - 실제 TMAP 경로 2개와 WS7의 10m 이동을 결합해 세븐일레븐 대치으뜸점 HUD(408m) → 보행 → CU 대치메트로칸점 HUD(46m) → 추가 보행 3회 후 도착 반경 진입을 확인했다. HTTP 도구와 A/B 세션을 포함하는 실서버 E2E는 별도다.
 - 마지막 안경 HUD를 노출하는 서버에서는 `Wearer HUD`가 그대로 미러된다. 기존 골격에서는 `State preview`로 카드 상태를 보여 준다. 두 표시 방식과 연결 복구를 Chrome으로 확인했다.
 - `uv run python scripts/e2e_fake.py` 실서버 실행은 기본 주소 `:8000`에서 `ConnectError`였다. lead 패널에 처음 보낸 HUD 요청은 접수됐다. 이후 다음 공용 작업·통합 신호 전달은 Herdr `agent_blocked`로 거절됐다. WS2/WS3 라우터, L4/L5, 서버 기동 후 무발신 통합 E2E와 한국어 A 대화를 확인하고, G3 이후 수신·녹음에 동의한 역할자와 전체 흐름 두 회차를 기록한다.
+
+## :8000 실서버 게이트 · 12:05 이후
+
+- 로컬과 ngrok 고정 도메인에서 `/healthz`, `/api/state`, `/demo`, `/static/rtc_client.html` 모두 HTTP 200. 가짜 안경의 훈련 JPEG를 인증된 `/api/photo`로 보내 HTTP 200 및 저장된 바이트 일치를 확인했다.
+- `uv run python scripts/e2e_fake.py` 첫 실행은 안경 WS 연결에서 중단. WS2 라우터가 붙은 직후 다시 실행해 hello_ack·GPS까지 통과했고, 당시 아직 없던 WS3 `startSOS`에서 HTTP 404를 받았다.
+- **12:08:18–12:08:21 KST, 키 SOS 게이트 PASS**. 가짜 안경으로 `:8000/ws/glasses` 접속 → hello_ack·GPS → 키 SOS → capture(initial) → CU JPEG 업로드 성공. 같은 촬영 ID의 실제 VLM 관측이 `DEMO-001`의 v1 → v2 카드에 ‘CU 대치메트로칸점’으로 반영됐다. 상태는 `analyzed / call_consent / call.status=none`. hello HUD의 수신 3줄과 스냅샷 일치. 마지막 `/api/state.hud`는 `{"lines":["사진 확인됨","신고 전화 걸까요?",""],"level":"info","ts":1796526501418}`이었으며, Chrome에 표시된 3줄·12:08:21 갱신 시각도 확인했다.
+- 발표 상황판은 안경 A와 전화 B 사이에 역질의 왕복을 표시한다. 착용자 동의·촬영·답변 근거 갱신·거절, HUD null, 연결 끊김·복구는 브라우저에 시험 상태를 주입해 검증했다. 1440·1280·768·390px 폭에서 A/B와 역질의 진행이 첫 화면 안에 들어왔으며 가로 넘침이 없었다.

@@ -1,135 +1,227 @@
 <!doctype html>
 <html lang="ko">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>SIGHT SOS · 상황판</title>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SIGHT SOS · 발표 상황판</title>
 <style>
-:root{color-scheme:dark;--green:#40ff5e;--ink:#e0eee1;--soft:#a1b5a4;--line:#2a4230;--floor:#050805;--mono:"IBM Plex Mono",ui-monospace,monospace;font:17px/1.4 "Inter","Apple SD Gothic Neo","Malgun Gothic",sans-serif;background:var(--floor);color:var(--ink)}
-*{box-sizing:border-box}body{margin:0}main{max-width:1720px;margin:auto;padding:0 clamp(18px,3.4vw,64px) 24px}header,.bar,.heading,.meta{display:flex;align-items:center;justify-content:space-between;gap:14px}header{min-height:70px;border-bottom:1px solid var(--line);flex-wrap:wrap;padding:12px 0}.brand{font-size:1.4rem;font-weight:740;letter-spacing:.035em}.brand b{color:var(--green)}.site{display:flex;align-items:center;gap:20px}.drill{font-size:.95rem;color:var(--soft);border-left:1px solid var(--line);padding-left:20px}
-.mono,time,.label,dt{font-family:var(--mono)}.status{color:var(--green)}.bar{margin:19px 0 2px;color:var(--soft);font-size:.94rem;align-items:flex-start}.bar span:last-child{text-align:right}.columns{display:grid;grid-template-columns:1.06fr 1fr;column-gap:clamp(24px,4vw,76px)}section{min-width:0;padding:clamp(14px,2vw,32px) 0}.heading{margin-bottom:15px}h1,h2{font-size:clamp(1.35rem,2.25vw,2.35rem);font-weight:570;letter-spacing:-.045em;line-height:1.15;margin:0}h3,p,dd,dl,ol{margin:0}dt,.label{font-size:clamp(.76rem,.96vw,.95rem);letter-spacing:.075em;color:var(--soft);line-height:1.45}.value{font-size:clamp(1.25rem,1.65vw,1.95rem);font-weight:500;line-height:1.26;margin-top:5px;overflow-wrap:anywhere}small,.note{font-size:clamp(.92rem,1.08vw,1.15rem);color:var(--soft)}.note{margin-top:6px}a{color:var(--soft);text-underline-offset:4px}a:focus-visible{outline:2px solid var(--green)}
-.lens{position:relative;display:flex;flex-direction:column;justify-content:center;gap:6px;min-height:clamp(180px,17vw,275px);padding:clamp(20px,2.6vw,42px);background:#070e09;border:1px solid var(--line);border-radius:6px}.lens:before,.lens:after{content:"";position:absolute;width:20px;height:20px;border-color:var(--green);border-style:solid}.lens:before{top:-1px;left:-1px;border-width:1px 0 0 1px;border-radius:6px 0 0}.lens:after{bottom:-1px;right:-1px;border-width:0 1px 1px 0;border-radius:0 0 6px}
-#hud0{color:var(--green);font-weight:580;font-size:clamp(1.8rem,2.9vw,3.45rem);letter-spacing:-.055em;line-height:1.2}#hud1{font-size:clamp(1.25rem,1.9vw,2.1rem);color:#b5dcbf}#hud2{font-size:clamp(1rem,1.45vw,1.5rem);color:var(--soft)}.lens p{min-height:1.2em;overflow-wrap:anywhere}.lens.warn{border-style:dashed}
-.split{border-top:1px solid var(--line)}.detail{border-top:1px solid var(--line);padding:clamp(9px,1vw,17px) 0}.meta{align-items:baseline}.muted{color:var(--soft)}.evidence-list{padding:0;list-style:none}.evidence-list li{display:flex;gap:14px;align-items:baseline;border-top:1px solid var(--line);padding:9px 0}.evidence-list li:before{content:"";margin-left:2px;width:7px;height:7px;flex:none;border:1px solid var(--green);border-radius:50%}.evidence-list li:last-child:before{background:var(--green)}.evidence-list time{font-size:.85rem;color:var(--soft)}.evidence-list strong{font-weight:530}
-footer{border-top:1px solid var(--line);padding-top:14px;display:flex;justify-content:space-between;gap:10px;color:var(--soft);font-size:.9rem}#modes:empty,.note:empty{display:none}.offline{border-bottom:2px dashed var(--soft)}
-@media(max-width:780px){.columns{grid-template-columns:1fr}.lens{min-height:185px}.drill{padding-left:10px}.site,.bar{gap:10px}.bar{flex-wrap:wrap}.bar span:last-child{text-align:left}.meta{gap:8px}header{min-height:58px}.right{border-top:1px solid var(--line)}section{padding:18px 0}.heading{margin-bottom:12px}}
+:root {
+  color-scheme:dark; --floor:#040604; --panel:#090e0a; --ink:#e9f2e8; --muted:#a2b1a4;
+  --accent:#40ff5e; --line:#2c392f; --mono:"IBM Plex Mono",ui-monospace,monospace;
+  font:17px/1.43 "Inter","Apple SD Gothic Neo","Malgun Gothic",sans-serif; color:var(--ink); background:var(--floor);
+}
+* {box-sizing:border-box} body,h1,h2,h3,p,dl,dd,ol {margin:0} main {max-width:1800px;margin:auto;padding:0 clamp(18px,3vw,64px) 22px}
+header,.meta,.agent-head,.section-head,.incident-bar,footer {display:flex;align-items:center;justify-content:space-between;gap:12px}
+header {padding:18px 0;border-bottom:1px solid var(--line);flex-wrap:wrap}.identity {display:flex;align-items:baseline;gap:18px}
+h1 {font-size:clamp(1.35rem,2.1vw,2rem);line-height:1;font-weight:760;letter-spacing:-.045em} h1 b {color:var(--accent)}
+.drill,.quiet,.note,.status-note {color:var(--muted)} #feed {color:var(--accent)} #feed.offline {text-decoration:underline dashed;text-underline-offset:6px}
+.incident-bar {padding:14px 0 18px;align-items:baseline;color:var(--muted);font-size:.9rem} #incident,#version,time {font-family:var(--mono);font-variant-numeric:tabular-nums}
+#modes {text-align:right} a {color:inherit;text-underline-offset:4px} :focus-visible {outline:2px solid var(--accent);outline-offset:4px}
+.conversations {display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,.65fr) minmax(0,1fr);grid-template-areas:"a loop b";align-items:start;gap:clamp(18px,2.4vw,45px)}
+.agent-a {grid-area:a}.agent-b {grid-area:b}.exchange {grid-area:loop}.agent,.exchange,.fact {min-width:0}
+.agent-head {align-items:center;justify-content:flex-start;gap:14px;margin-bottom:17px}.agent-id {color:var(--accent);font-size:clamp(3rem,5vw,6rem);font-weight:570;letter-spacing:-.08em;line-height:.95}
+.agent-head h2 {font-size:clamp(1.85rem,2.7vw,3rem);line-height:1.05;font-weight:620;letter-spacing:-.05em}.agent-role,.kicker,dt {color:var(--muted);font-size:clamp(.87rem,1vw,1.04rem);font-weight:530}
+.agent-role {margin-bottom:3px}.readout {min-height:clamp(158px,13.8vw,220px);border:1px solid var(--line);border-radius:5px;background:var(--panel);padding:clamp(14px,1.55vw,26px)}
+.lens {border-left:2px solid var(--accent)}.lens.warn {border-left-style:dashed}.meta {align-items:baseline}.meta time {color:var(--muted);font-size:.86rem}
+.big {font-size:clamp(1.6rem,2.35vw,2.9rem);line-height:1.17;letter-spacing:-.05em;overflow-wrap:anywhere;font-weight:560;margin:14px 0 4px}
+#hud0 {color:var(--accent)}#hud1 {font-size:clamp(1.1rem,1.43vw,1.65rem);color:#c6ddc9}#hud2 {color:var(--muted)}
+#hud1,#hud2,.detail-value,.note {overflow-wrap:anywhere}
+.agent-detail {padding-top:14px}.detail-value {font-size:clamp(1.16rem,1.55vw,1.85rem);font-weight:540;line-height:1.28;margin:4px 0;letter-spacing:-.035em}.note {font-size:clamp(.93rem,1.06vw,1.18rem)}
+.exchange {background:#0b130d;border-block:1px solid #36543d;padding:14px clamp(12px,1.55vw,28px) 15px}
+.exchange h2,.shared h2 {font-size:clamp(1.45rem,1.95vw,2.2rem);line-height:1.15;letter-spacing:-.045em;font-weight:600}
+#loopStatus {margin-top:5px;color:var(--accent);font-size:1rem}.flow-direction {display:flex;align-items:center;gap:8px;color:#c9d7ca;font-weight:550;font-size:clamp(.95rem,1.13vw,1.3rem)}
+.flow-direction:last-child {justify-content:flex-end}.arrow {color:var(--accent);font-size:1.65rem;line-height:1}
+.path {margin:15px 0 0}.steps {padding:4px 0 6px 8px;list-style:none}.steps li {position:relative;display:flex;gap:11px;align-items:center;min-height:30px;color:var(--muted);font-size:clamp(.96rem,1.15vw,1.28rem)}
+.steps li::before {content:"";width:8px;height:8px;border:1px solid #758779;background:#0b130d;border-radius:50%;flex:0 0 auto;z-index:1}
+.steps li:not(:last-child)::after {content:"";position:absolute;left:4px;top:50%;bottom:-50%;border-left:1px dashed #49674f}
+.steps .done::before {background:var(--accent);border-color:var(--accent)}.steps .current,.steps .halt {color:var(--accent);font-weight:650}
+.steps .current::before {border:2px solid var(--accent);width:10px;height:10px;margin-left:-1px;margin-right:-1px}
+.steps .halt::before {border-radius:0;transform:rotate(45deg);border-color:var(--accent)}
+.loop-result:not(:empty) {border-top:1px solid var(--line);padding-top:9px;margin-top:12px;font-size:1rem;overflow-wrap:anywhere}
+.shared {border-top:1px solid var(--line);margin-top:clamp(20px,2vw,34px);padding-top:18px}.shared .section-head {justify-content:flex-start;align-items:baseline}.section-head #version {color:var(--accent)}
+.facts {display:grid;grid-template-columns:1.05fr 1.05fr 1fr .86fr;gap:clamp(14px,2vw,32px);margin-top:16px}
+.fact {border-left:1px solid var(--line);padding-left:15px}.fact:first-child {border:0;padding-left:0}
+
+.fact .detail-value {font-size:clamp(1.08rem,1.45vw,1.7rem)}.fact .note {font-size:.94rem}
+.history {margin-top:22px;border-top:1px solid var(--line);padding:10px 0}.history summary {cursor:pointer;color:var(--muted)}
+#requests {padding:8px 0 0;list-style:none}#requests li {padding:5px 0;overflow-wrap:anywhere}#requests time {margin-right:12px;color:var(--muted)}
+footer {margin-top:18px;border-top:1px solid var(--line);padding-top:12px;color:var(--muted);font-size:.88rem;flex-wrap:wrap}
+[hidden],.note:empty,.source:empty {display:none}
+@media (min-width:1600px) {.steps li {min-height:38px}}
+@media (min-width:901px) and (max-height:760px) {header {padding:13px 0}.incident-bar {padding:10px 0 12px}.shared {margin-top:18px}.agent-head {margin-bottom:12px}}
+@media (max-width:900px) {
+  .conversations {grid-template-columns:1fr 1fr;grid-template-areas:"a b" "loop loop";gap:16px}
+  .exchange {display:grid;grid-template-columns:1fr 2fr;gap:0 16px;align-items:center}.path {margin:0}.loop-result {grid-column:1/-1}
+  .facts {grid-template-columns:1fr 1fr}.fact:nth-child(odd) {padding-left:0;border:0}
+}
+@media (max-width:570px) {
+  main {padding-inline:15px}header {padding:14px 0}.identity {gap:10px}.drill,#feed {font-size:.83rem}
+  .incident-bar {align-items:start;flex-direction:column;gap:4px;padding:10px 0 13px}#modes {text-align:left}
+  .conversations {gap:14px 10px}.agent-head {gap:8px;margin-bottom:9px}.agent-head h2 {font-size:1.4rem}.agent-id {font-size:2.45rem}
+  .agent-role,.kicker {font-size:.8rem}.readout {padding:9px;min-height:135px}.meta {align-items:flex-start;flex-direction:column;gap:2px}
+  .big {font-size:1.3rem;margin-top:8px}#hud1,#hud2,.note,.source {font-size:.88rem}.status-note {font-size:.82rem}
+  .agent-detail {padding-top:8px}.detail-value {font-size:1rem}.exchange {grid-template-columns:.8fr 1.3fr;padding:12px}
+  .steps li {min-height:24px}.facts {gap:14px 12px}.fact {padding-left:9px}.shared {padding-top:14px}.fact .detail-value {font-size:1.03rem}
+}
+@media (max-width:350px) {.drill {display:block}.identity {align-items:flex-start;flex-direction:column;gap:2px}}
 </style>
 </head>
-<body><main>
-<header><div class="site"><span class="brand">SIGHT <b>SOS</b></span><span class="drill">해커톤 모의 신고</span></div><span class="status" id="feed" role="status">○ 서버 연결 대기</span></header>
-<div class="bar"><span class="mono" id="incident">인시던트 대기</span><span id="modes"></span></div>
-<div class="columns">
-<div>
-<section><div class="heading"><h2 lang="en" id="hudLabel">Wearer HUD</h2><small id="glasses">안경 상태 대기</small></div>
-<div class="lens" id="lens"><p id="hud0">수신 대기</p><p id="hud1"></p><p id="hud2"></p></div></section>
-<section class="split"><div class="heading"><h2 lang="en">Navigation</h2><small id="navStatus">안내 전</small></div>
-<p class="value" id="target">목적지 대기</p><p class="note" id="direction"></p></section>
-<section class="split"><div class="heading"><h2 lang="en">Phone call</h2><small id="callMode"></small></div><p class="value" id="callStatus">○ 통화 전</p></section>
+<body>
+<main>
+<header>
+  <div class="identity"><h1>SIGHT <b>SOS</b></h1><span class="drill">해커톤 모의 신고</span></div>
+  <span id="feed" role="status">○ 서버 연결 대기</span>
+</header>
+<div class="incident-bar"><span id="incident">인시던트 대기</span><span id="modes"></span></div>
+
+<div class="conversations">
+  <section class="agent agent-a" aria-labelledby="wearer">
+    <div class="agent-head"><span class="agent-id" aria-hidden="true">A</span><div><p class="agent-role">Agent A · Wearer</p><h2 id="wearer">착용자 안경</h2></div></div>
+    <div class="readout lens" id="lens">
+      <div class="meta"><span class="kicker">안경 HUD</span><time id="hudTime"></time></div>
+      <p class="big" id="hud0">첫 HUD 대기</p><p id="hud1"></p><p id="hud2"></p>
+    </div>
+    <div class="agent-detail"><div class="meta"><span class="kicker">Navigation</span><span class="status-note" id="navStatus">안내 전</span></div>
+      <p class="detail-value" id="target">목적지 대기</p><p class="note" id="direction"></p>
+      <p class="note" id="glasses">안경 제어 채널 대기</p>
+    </div>
+  </section>
+
+  <section class="exchange" aria-labelledby="roundtrip">
+    <div><h2 id="roundtrip">역질의 왕복</h2><p id="loopStatus" role="status">요청 대기</p></div>
+    <div class="path">
+      <div class="flow-direction"><span class="arrow" aria-hidden="true">←</span><span>B의 확인 요청</span></div>
+      <ol class="steps" aria-label="역질의 진행 순서">
+        <li>B 질문</li><li>A 착용자 동의</li><li>A 추가 촬영</li><li>B 답변 근거 갱신</li>
+      </ol>
+      <div class="flow-direction"><span>A의 새 관측</span><span class="arrow" aria-hidden="true">→</span></div>
+    </div>
+    <p class="loop-result" id="loopResult"></p>
+  </section>
+
+  <section class="agent agent-b" aria-labelledby="responder">
+    <div class="agent-head"><span class="agent-id" aria-hidden="true">B</span><div><p class="agent-role">Agent B · Responder</p><h2 id="responder">전화 상대</h2></div></div>
+    <div class="readout">
+      <div class="meta"><span class="kicker">Phone call</span><time id="callTime"></time></div>
+      <p class="big" id="callStatus">○ 통화 전</p><p class="note" id="callMode"></p>
+    </div>
+    <div class="agent-detail"><span class="kicker">Agora sessions</span><p class="detail-value" id="sessions">세션 등록 대기</p></div>
+  </section>
 </div>
-<div class="right">
-<section><div class="heading"><h1 lang="en">Situation card</h1><span class="mono status" id="version">—</span></div>
-<dl>
-<div class="detail"><div class="meta"><dt>GPS ESTIMATE</dt><small id="gpsSource"></small></div><dd class="value" id="gps">위치 수신 대기</dd><dd class="note" id="accuracy"></dd></div>
-<div class="detail"><div class="meta"><dt>PHOTO OBSERVATION</dt><small id="photoSource"></small></div><dd class="value" id="visual">사진 수신 대기</dd><dd class="note" id="registry"></dd></div>
-<div class="detail"><dt>WEARER STATEMENT</dt><dd class="value" id="statement">진술 대기</dd></div>
-<div class="detail"><dt>UNCONFIRMED</dt><dd class="note" id="unknown">카드 대기</dd></div></dl></section>
-<section class="split"><div class="heading"><h2 lang="en">Evidence requests</h2><small id="evidenceMode">역질의</small></div><ol id="requests" class="evidence-list"></ol><p class="note" id="empty">아직 확인 요청이 없습니다.</p></section>
-</div></div>
+
+<section class="shared" aria-labelledby="cardTitle">
+  <div class="section-head"><h2 id="cardTitle">공유 상황 카드</h2><span id="version"></span></div>
+  <dl class="facts">
+    <div class="fact"><dt>GPS estimate</dt><dd class="detail-value" id="gps">위치 수신 대기</dd><dd class="note" id="accuracy"></dd></div>
+    <div class="fact"><dt>Photo observation</dt><dd class="detail-value" id="visual">사진 수신 대기</dd><dd class="note" id="photoSource"></dd><dd class="note" id="registry"></dd></div>
+    <div class="fact"><dt>Wearer statement</dt><dd class="detail-value" id="statement">진술 대기</dd></div>
+    <div class="fact"><dt>Unconfirmed</dt><dd class="detail-value" id="unknown">카드 대기</dd></div>
+  </dl>
+</section>
+<details class="history" id="history" hidden><summary id="historyTitle">역질의 기록</summary><ol id="requests"></ol></details>
 <footer><span id="sync">마지막 수신 대기</span><a href="/static/rtc_client.html">브라우저 음성 ↗</a></footer>
 </main>
 <script>
 "use strict";
 const el = id => document.getElementById(id);
-const put = (id, value) => { const node = el(id); if (node.textContent !== value) node.textContent = value; };
+function put(id, value) {
+  const node = el(id);
+  if (node.textContent !== value) node.textContent = value;
+}
 const input = new URLSearchParams(location.search).get("input");
 const simulated = input === "training" || input === "phone";
-const timeLabel = ms => new Date(ms).toLocaleTimeString("ko-KR", {hour12:false});
-const navText = {none:"안내 전",candidates:"후보 조회",active:"안내 중",paused:"안내 일시정지",arrived_pending_confirm:"착용자 도착 확인 대기",confirmed:"착용자가 도착 확인"};
+const clock = new Intl.DateTimeFormat("en-GB", {hour:"2-digit",minute:"2-digit",second:"2-digit",hour12:false});
+const at = ms => Number.isFinite(ms) && ms > 0 ? clock.format(ms) : "";
+const navText = {none:"안내 전",candidates:"후보 조회",active:"안내 중",paused:"안내 일시정지",arrived_pending_confirm:"도착 확인 대기",confirmed:"착용자 도착 확인"};
 const pauseText = {low_accuracy:"GPS 정확도 부족",route_unavailable:"경로 조회 실패",static_mode:"시설명·직선거리 안내"};
 const callText = {none:"○ 통화 전",requested:"◌ 발신 요청",queued:"◌ 발신 대기",initiated:"◌ 발신 시작",ringing:"◌ 수신음 울림","in-progress":"● 통화 연결",completed:"✓ 통화 종료",busy:"△ 통화 중 신호","no-answer":"△ 응답 없음",failed:"△ 연결 실패",canceled:"○ 발신 취소",rejected:"△ 수신 거절"};
-const questionKind = {building_number:"건물번호",sign:"간판",surroundings:"주변 모습"};
-const evidenceText = {asked_wearer:"착용자 동의 대기",declined:"착용자 거절",capturing:"추가 촬영 중",answered:"새 관측 전달",failed:"확인 실패",expired:"응답 시간 만료"};
-function evidenceList(requests, history) {
+const kindText = {building_number:"건물번호",sign:"간판",surroundings:"주변 모습"};
+const evidenceText = {asked_wearer:"동의 대기",capturing:"촬영 중",answered:"새 카드 반영",declined:"착용자 거절",failed:"추가 확인 실패",expired:"시간 만료"};
+function showExchange(requests, observations, enabled) {
+  const req = requests.at(-1);
+  const status = req?.status;
+  put("loopStatus", req ? (kindText[req.kind] || "추가 확인") + " · " + (evidenceText[status] || "상태 확인 중")
+                         : enabled === false ? "역질의 꺼짐" : "요청 대기");
+  const stages = Array.from(document.querySelectorAll(".steps li"));
+  const marks = {
+    asked_wearer:["done","current","",""], capturing:["done","done","current",""],
+    answered:["done","done","done","done"], declined:["done","halt","",""],
+    expired:["done","halt","",""], failed:["done","","halt",""]
+  }[status] || [];
+  for (const [n, node] of stages.entries()) {
+    node.className = marks[n] || "";
+    if (marks[n] === "current") node.setAttribute("aria-current","step");
+    else node.removeAttribute("aria-current");
+  }
+  const photo = req?.observation_request_id && observations.find(o => o.request_id === req.observation_request_id);
+  put("loopResult", photo ? photo.summary : "");
+  el("history").hidden = !requests.length;
+  put("historyTitle", "역질의 기록 · " + requests.length + "건");
   const rows = document.createDocumentFragment();
-  for (const req of requests) {
-    const item = document.createElement("li");
-    const at = document.createElement("time"); at.textContent = timeLabel(req.asked_at);
-    const body = document.createElement("div");
-    const text = document.createElement("strong");
-    text.textContent = (questionKind[req.kind] || "추가 확인") + " · 전화 상대가 확인 요청";
-    const progress = document.createElement("p"); progress.className = "note";
-    progress.textContent = evidenceText[req.status] || "상태 확인 중";
-    body.append(text, progress);
-    const photo = history.find(o => o.request_id === req.observation_request_id);
-    if (photo) {
-      const answer = document.createElement("p"); answer.className = "note";
-      answer.textContent = "촬영 " + timeLabel(photo.captured_at) + " · " + photo.summary; body.append(answer);
-    }
-    item.append(at,body); rows.append(item);
+  for (const r of requests.slice().reverse()) {
+    const row = document.createElement("li"), t = document.createElement("time");
+    t.textContent = at(r.asked_at);
+    row.append(t, (kindText[r.kind] || "추가 확인") + " 요청 · " + (evidenceText[r.status] || "상태 확인 중"));
+    rows.append(row);
   }
-  el("requests").replaceChildren(rows); el("empty").hidden = requests.length > 0;
-}
-// 이전 서버가 HUD 원문을 노출하기 전에는 카드에서 확인된 상태만 표시한다.
-function previewLines(i) {
-  if (!i) return ["SOS 대기", "", ""];
-  if (i.pending_question === "evidence_consent") {
-    const req = i.evidence?.findLast(e => e.status === "asked_wearer");
-    return ["추가 촬영 동의 대기", questionKind[req?.kind] || "전화 상대의 확인 요청", ""];
-  }
-  if (i.nav?.target) {
-    const last = i.nav.last;
-    return [i.nav.target.name, navText[i.nav.status] || "", last?.paused_reason ? pauseText[last.paused_reason] : last?.next_instruction];
-  }
-  if (i.card?.visual) return [i.card.visual.summary, i.pending_question === "call_consent" ? "테스트 전화 동의 대기" : "", ""];
-  return [i.capture_status === "failed" ? "사진 확인 실패" : "사진·위치 확인 중", "", ""];
+  el("requests").replaceChildren(rows);
 }
 function render(s) {
-  const i = s.incident, c = i?.card, v = c?.visual, fix = c?.location || s.last_gps;
-  const nav = i?.nav, last = nav?.last, cfg = s.settings || {};
-  put("incident", i?.incident_id || "인시던트 대기");
-  put("glasses", s.glasses_connected ? "● 제어 채널 연결" : "○ 안경 연결 대기");
+  const i = s.incident, card = i?.card, visual = card?.visual, fix = card?.location || s.last_gps;
+  const nav = i?.nav, last = nav?.last, call = i?.call, cfg = s.settings || {};
+  const mockGps = simulated || cfg.gps_mode === "mock" || fix?.source === "simulated_gps";
   const modes = [];
-  if (simulated || cfg.gps_mode === "mock" || fix?.source === "simulated_gps") modes.push("모의 GPS");
-  if (simulated) modes.push(input === "training" ? "훈련용 표지 · 실기기 카메라 미연동" : "폰 사진 · 실기기 카메라 미연동");
+  if (mockGps) modes.push("모의 GPS");
+  if (simulated) modes.push((input === "training" ? "훈련용 표지" : "폰 사진") + " · 실기기 카메라 미연동");
   if (cfg.glasses_audio === "browser") modes.push("착용자 브라우저 음성");
   if (cfg.phone_mode === "browser") modes.push("PSTN 발신 미완성");
   if (cfg.nav_mode === "static") modes.push("길 안내 미완성 · 직선거리만");
   put("modes", modes.join(" / "));
+  put("incident", i?.incident_id || "인시던트 대기");
+
   const hud = s.hud;
-  const hasHud = Array.isArray(hud?.lines);
-  put("hudLabel", hasHud ? "Wearer HUD" : "State preview");
-  const lines = hasHud ? hud.lines : previewLines(i);
-  for (let n=0;n<3;n++) put("hud"+n, lines[n] || "");
-  el("lens").classList.toggle("warn", hasHud && hud.level === "warn");
-  put("version", c ? "v" + c.session_version : "—");
-  put("gpsSource", fix ? ((simulated || fix.source === "simulated_gps") ? "모의 GPS" : "기기 GPS") : "");
-  put("gps", c?.estimated_address || (fix ? fix.lat.toFixed(5) + ", " + fix.lng.toFixed(5) : "위치 수신 대기"));
-  put("accuracy", fix ? [timeLabel(fix.ts) + " 측정", fix.accuracy_m == null ? "" : "정확도 " + Math.round(fix.accuracy_m) + " m"].filter(Boolean).join(" · ") : "");
-  const sourceText = {rokid_camera:"안경 카메라",phone_camera:"폰 카메라",fixture:"훈련용 표지"};
-  put("photoSource", v ? (input === "training" ? "훈련용 표지" : sourceText[v.source] || "사진") + " · " + timeLabel(v.captured_at) : "");
-  put("visual", v ? v.summary : (i?.capture_status === "failed" ? "사진 확인 실패" : "사진 수신 대기"));
-  put("registry", c?.official_registry_match ? "공식 목록 대조 · " + c.official_registry_match.name : "");
-  put("statement", c?.user_statement || "진술 대기");
-  const unknown = [["부상","injury_status"],["점포 내부","inside_store"],["위협 여부","threat_verified"],["영업 여부","store_open_status"]];
-  put("unknown", c ? unknown.filter(([,key]) => !c[key] || ["미확인","unconfirmed"].includes(c[key])).map(([label])=>label).join(" · ") || "미확인 항목 없음" : "카드 대기");
-  put("navStatus", navText[nav?.status || "none"] || "확인 중");
+  const lines = Array.isArray(hud?.lines) ? hud.lines : ["첫 HUD 대기","",""];
+  for (let n = 0; n < 3; n++) put("hud" + n, lines[n] || "");
+  put("hudTime", at(hud?.ts));
+  el("lens").classList.toggle("warn", hud?.level === "warn");
+  put("navStatus", navText[nav?.status || "none"] || "상태 확인 중");
   put("target", nav?.target?.name || "목적지 대기");
   const direction = last?.paused_reason ? pauseText[last.paused_reason] : last?.next_instruction;
   put("direction", [direction, Number.isFinite(last?.remaining_m) ? "남은 " + Math.round(last.remaining_m) + " m" : ""].filter(Boolean).join(" · "));
-  put("callMode", (i?.call?.mode || cfg.phone_mode) === "browser" ? "브라우저 대화" : "테스트 전화망");
-  put("callStatus", callText[i?.call?.status || "none"] || "통화 상태 확인 중");
-  put("evidenceMode", cfg.evidence_enabled === false ? "역질의 꺼짐" : "역질의");
-  evidenceList(i?.evidence || [], c?.visual_history || []);
-  put("sync", "마지막 수신 " + timeLabel(s.time || Date.now()));
+
+  const browser = (call?.mode || cfg.phone_mode) === "browser";
+  const status = call?.status || "none";
+  put("callStatus", browser && status === "requested" ? "◌ 연결 요청" : callText[status] || "상태 확인 중");
+  put("callMode", browser ? "브라우저 음성" : "동의된 테스트 전화망");
+  put("callTime", at(call?.updated_at));
+  const registered = [s.agent_a?.id ? "A 등록" : null, call?.agent_b_id ? "B 등록" : null].filter(Boolean);
+  put("sessions", registered.join(" · ") || "세션 등록 대기");
+  put("glasses", s.glasses_connected ? "● 안경 제어 채널 연결" : "○ 안경 제어 채널 대기");
+
+  put("version", card ? "v" + card.session_version : "");
+  put("gps", card?.estimated_address || (fix ? fix.lat.toFixed(5) + ", " + fix.lng.toFixed(5) : "위치 수신 대기"));
+  put("accuracy", fix ? [mockGps ? "모의 GPS" : "기기 GPS", at(fix.ts), fix.accuracy_m == null ? "" : "오차 " + Math.round(fix.accuracy_m) + " m"].filter(Boolean).join(" · ") : "");
+  put("visual", visual?.summary || (i?.capture_status === "failed" ? "사진 확인 실패" : "사진 수신 대기"));
+  const sources = {rokid_camera:"안경 카메라",phone_camera:"폰 카메라",fixture:"훈련용 표지"};
+  put("photoSource", visual ? [input === "training" ? "훈련용 표지" : sources[visual.source] || "사진", at(visual.captured_at)].filter(Boolean).join(" · ") : "");
+  put("registry", card?.official_registry_match ? "공식 목록 대조 · " + card.official_registry_match.name : "");
+  put("statement", card?.user_statement || "진술 대기");
+  const fields = [["부상","injury_status"],["점포 내부","inside_store"],["위협 여부","threat_verified"],["영업 여부","store_open_status"]];
+  put("unknown", card ? fields.filter(([,k]) => !card[k] || ["미확인","unconfirmed"].includes(card[k])).map(([label])=>label).join(" · ") || "미확인 항목 없음" : "카드 대기");
+  const observations = [...(card?.visual_history || []), ...(visual ? [visual] : [])];
+  showExchange(i?.evidence || [], observations, cfg.evidence_enabled);
+  put("sync", "마지막 수신 " + at(s.time || Date.now()));
 }
 async function poll() {
   const start = performance.now();
   try {
-    const response = await fetch("/api/state",{cache:"no-store",headers:{"ngrok-skip-browser-warning":"1"},signal:AbortSignal.timeout(3500)});
-    if (!response.ok) throw new Error();
-    render(await response.json()); put("feed","● 상태 수신 중"); el("feed").classList.remove("offline");
+    const res = await fetch("/api/state",{cache:"no-store",headers:{"ngrok-skip-browser-warning":"1"},signal:AbortSignal.timeout(3500)});
+    if (!res.ok) throw new Error();
+    render(await res.json()); put("feed","● 상태 수신 중"); el("feed").classList.remove("offline");
   } catch {
     put("feed","△ 수신 중단 · 마지막 수신 화면"); el("feed").classList.add("offline");
-  } finally { setTimeout(poll, Math.max(100,1000 - (performance.now()-start))); }
+  } finally { setTimeout(poll, Math.max(100,1000-(performance.now()-start))); }
 }
 poll();
-</script></body></html>
+</script>
+</body></html>
