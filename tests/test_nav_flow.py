@@ -1,4 +1,5 @@
 import asyncio
+import os
 import socket
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -260,9 +261,11 @@ async def exercise_fake_glasses(route_points):
 
 async def test_fake_glasses_navigation_switch_and_arrival(incident, monkeypatch):
     routes = []
+    live_tmap = os.getenv("WS5_LIVE_TMAP") == "1"
+    fetch = tmap.route
 
     async def route(fix, target):
-        result = walking_route(fix, target)
+        result = await fetch(fix, target) if live_tmap else walking_route(fix, target)
         routes.append(result)
         return result
 

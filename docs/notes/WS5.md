@@ -30,6 +30,8 @@
 
 - [완료] L4 길안내 `core.flow.start_navigation`, `on_gps`의 길안내 처리, `confirm_arrival`을 연결했다. 도구 응답 전에 새 목적지를 카드와 HUD에 반영하고 TMAP은 백그라운드로 조회한다. 목적지 변경 시 기존 조회와 도착 질문을 정리한다. 연속 이탈 2회에서 재조회하고 정확도 50m 초과 또는 경로 조회 실패 시 방향을 표시하지 않는다. 20m 진입 뒤 착용자 응답으로만 도착을 확정한다.
 - [완료] `uv run pytest -q tests/test_nav_flow.py tests/test_nav.py tests/test_facilities.py` 21개, `uv run pytest -q` 75개 통과. 테스트용 도구·웹소켓 라우터와 `scripts/fake_glasses.py`로 CU 도착 대기 → 다른 건물 목적지 교체 → GPS 갱신 → 대치으뜸점 도착 대기 → 착용자 확인을 검증했다.
+- [통과] I5 기기 없는 경로. `WS5_LIVE_TMAP=1 uv run pytest -q tests/test_nav_flow.py -k fake_glasses` 1개 통과. 같은 가짜 안경이 실호출로 받은 TMAP 경로점을 WebSocket으로 재생했다. CU 도보 9m·6초 도착 대기에서 대치으뜸점 도보 408m·310초로 전환했고, 진행 중 우회전·좌회전 안내가 바뀌었다. 새 목적지에서 GPS 도착 대기 후 `arrived=true, gotHelp=false` 응답을 기록했다. 최초 실호출 기록은 `runtime/ws5-i5-120305/DEMO-001.jsonl`이다.
+- [통과] `node --test glasses/tests/sightsos.test.js glasses/tests/sight-sos-session.test.js` 15개 통과. I5 실호출 검증의 도구·웹소켓 라우터는 테스트 대역을 사용했고, `announce` 문장은 서버 로그로 확인했다. 공용 서버의 WS2·WS3 라우터, 실제 Agora A 음성, 안경 HUD 가독성과 야외 GPS는 통합 시 현장에서 확인한다.
 - 안경 대여 시 대본 §4에서 제니스타워 지상 입구 기준 대치으뜸점 도보 안내를 켠다. 목적지·다음 안내·남은 거리 세 줄을 읽을 수 있는지, 안전한 보행 구간을 이동할 때 안내와 거리가 바뀌는지 본다. GPS 오차가 50m를 넘으면 방향 안내가 멈추는지 확인한다.
 - 모의 GPS 테헤란로88길 10으로 전환했다면 첫 목적지에서 도착 확인이 바로 뜬다. “다른 데 알려줘”로 대치으뜸점을 선택해 HUD와 카드 목적지가 교체되는지 본다. 현재 모의 GPS가 고정된 동안에는 보행 진척 확인에 별도의 GPS 재생 입력이 필요하다.
 - 도착 20m 확인과 두 메트로칸 점포의 실제 출입문 구분은 외부 테스트에서 기록한다. 지상에서 GPS 정확도를 먼저 확인한다.
