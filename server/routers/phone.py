@@ -415,7 +415,8 @@ async def _run_bridge(ws: WebSocket, rec: phone_call.CallRecord) -> None:
         await phone_call.finish(rec)
         await _close(ws)
         if rec.fake and state.incident and state.incident.incident_id == rec.incident_id:
-            await flow.on_call_status(rec.call_id, "completed", "fake_stream_end")  # 실통화는 StatusCallback이 한다
+            await flow.on_call_status(rec.call_id, "completed",       # 실통화는 StatusCallback이 한다
+                                      "normal_clearing" if rec.sim else "fake_stream_end")
 
 
 async def _save_history(agents, rec: phone_call.CallRecord) -> None:

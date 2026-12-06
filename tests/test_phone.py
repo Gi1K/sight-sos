@@ -540,3 +540,48 @@ async def test_stale_call_from_provider_is_failure(env, monkeypatch):
     result = await phone_call.place_call(await new_incident())
     assert result.status == "failed" and result.hangup_cause == "http_409:stale_call_returned"
     assert env.agents.left == ["agent-b-1"]
+
+
+async def test_sim_mode_never_dials_and_starts_auto_callee(env, monkeypatch):
+    """PHONE_MODE=sim: 한국AI통신을 부르지 않고 자동 모의 수신자가 받는다. 인시던트당 1통·allowlist 규칙은 그대로."""
+    ran = []
+
+    async def fake_callee(rec):
+        ran.append(rec.call_id)
+
+    monkeypatch.setattr(settings, "PHONE_MODE", "sim")
+    monkeypatch.setattr(phone_call, "_sim_callee", fake_callee)
+    inc = await new_incident()
+    first, second = await asyncio.gather(phone_call.place_call(inc), phone_call.place_call(inc))
+    await asyncio.sleep(0)
+    assert first.call_id == second.call_id and first.call_id.startswith("SIM-")
+    assert (first.mode, first.status, first.agent_b_id) == ("agora_bridge", "ringing", "agent-b-1")
+    assert env.created == [] and ran == [first.call_id]            # 실제 발신 없음, 모의 수신자 1번
+    rec = phone_call.record(first.call_id)
+    assert rec.sim and rec.fake and rec.kind == "bridge"
+    assert phone_call.SIM_LINES["ko"][-1] == "알겠습니다. 경찰 출동할게요."
+
+
+async def test_sim_mode_keeps_allowlist_rule(env, monkeypatch):
+    monkeypatch.setattr(settings, "PHONE_MODE", "sim")
+    monkeypatch.setattr(settings, "CALL_ALLOWLIST", "")
+    result = await phone_call.place_call(await new_incident())
+    assert result.status == "failed" and result.hangup_cause == "allowlist_empty" and env.agents.started == []
+
+
+def test_sim_stream_ends_as_completed_normal_clearing(client, env, monkeypatch):
+    """모의 수신자가 끊으면 실통화처럼 completed(normal_clearing)가 flow로 간다."""
+    async def idle_callee(rec):
+        return None
+
+    monkeypatch.setattr(settings, "PHONE_MODE", "sim")
+    monkeypatch.setattr(phone_call, "_sim_callee", idle_callee)
+    r = client.post("/phone/smoke?mode=bridge", headers={"X-Tool-Secret": "tool"}).json()
+    assert r["ok"] and r["call_id"].startswith("SIM-") and env.created == []
+    rec = phone_call.record(r["call_id"])
+    with client.websocket_connect("/ws/phone") as ws:
+        ws.send_text(start_event(r["call_id"], phone_call.issue_token(rec)))
+        assert json.loads(ws.receive_text())["event"] == "media"
+        ws.send_text(json.dumps({"event": "stop"}))
+        assert wait_for(lambda: state.incident.call.status == "completed")
+    assert state.incident.call.hangup_cause == "normal_clearing"

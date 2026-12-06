@@ -150,6 +150,15 @@ uv run python scripts/smoke_call.py --mode bridge
 - 새 TTS 지시문: 글자 일치 0.975 → 0.98대로 조금 좋아짐, 고지문 길이는 비슷(9.7–12.1초 vs 9.4–10.0초로 약간 느려짐).
 - 사람 귀는 문맥으로 "모의 신고"를 알아들을 가능성이 높지만 이 측정으로는 알 수 없다 → 다음 실통화에서 수신자에게 "모의 신고"가 또렷했는지 확인. 더 고치려면 목소리(예비 `ash`)나 낱말을 바꿔 봐야 하는데 고지문은 계약 고정값이라 lead·ws3 결정.
 
+## PHONE_MODE=sim — 자동 모의 수신자 (14:2x 사람 요청: 야외 시험 중 사람이 전화를 못 받음)
+- `.env`에 `PHONE_MODE=sim` → `place_call`이 **한국AI통신에 걸지 않고** `SIM-…` 통화 기록을 만들고, 서버 안의 '자동 모의 수신자'(경찰 역할) 태스크가 벨 2초 뒤 `ws://127.0.0.1:8000/ws/phone`에 가짜 전화처럼 붙는다. 음성은 실제로 B(Agora)와 오간다 → 수신자 말이 B history에 `role=user`로 들어가 lead의 통화 요약·출동 감지가 그대로 돈다.
+- 대본(OpenAI TTS `alloy`, `runtime/sim_callee/` 캐시), B가 말을 마치고 1초 조용하면 다음: ① "네, 무슨 일이세요?" ② "지금 정확히 어디예요?" ③ "건물 번호 같은 거 보여요?"(역질의가 걸리면 착용자 동의·촬영을 최대 45초 기다림) ④ "알겠습니다. 경찰 출동할게요." ⑤ B 답 뒤 끊음 → `completed`(`normal_clearing`).
+- 상태: `ringing` → (2초) `in-progress` → `completed`. 로그: `sim_callee_answered`(label "자동 모의 수신자"), `callee_said`(text, simulated=true), `sim_callee_hung_up`. 표시용: `/api/state`의 `settings.phone_mode == "sim"`, `call.call_id`가 `SIM-`로 시작.
+- 규칙 그대로: allowlist가 비었거나 휴대전화 모양이 아니면 sim도 실패, 인시던트당 1통, 고지문이 B 첫 문장, 고지 전 상대 음성 차단.
+- 포트가 8000이 아니면 `PHONE_SIM_WS` 환경변수로 주소를 바꾼다.
+- E2E 1회 (전용 :8012, 발신 없음, 14:28): 접수 `ringing` → +2.0초 받음 → 고지문 → 4줄 모두 진행 → B history에 수신자 4줄이 `role=user`로 남음 → `dispatch_ack`(source=transcript, "알겠습니다. 경찰 출동할게요.") → 요약 3번째 줄 "경찰이 출동한다고 했어요" → `completed normal_clearing`, 총 60초.
+- 한계: 임시 서버에서는 B 도구가 공유 서버 주소로 가서 역질의(45초 대기 구간)가 실제로 걸리지 않았다 — 그 구간은 공유 서버 E2E에서 확인 필요. 고지문이 약 10초라 첫 질문은 받은 뒤 약 15초에 나온다.
+
 ## F8 통화 종료 문장 제안 (lead에게) — `phone_call.summary_for_wearer(status, duration_s, told)`
 | 상황 | 문장 |
 |---|---|
