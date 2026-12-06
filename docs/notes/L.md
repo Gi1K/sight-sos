@@ -22,8 +22,8 @@
 |---|---|---|---|
 | G1 착용자 음성 | | | |
 | G2 관측 → 카드 | 12:2x 벤치 → 12:4x | ✅ 기기 없이 PASS (지점명 회귀 수정 68bc790, 주소판 두 모델 9/9, 6컷 스모크) · 실안경 촬영은 대본 | 이전: ⚠️ 부분 | 기기 없이 flow.on_photo+실 VLM: 3장 모두 2초 안팎·카드 v2·call_consent 정상. **지점명 누락 회귀**(CU·세븐 브랜드만, 공식 대조 None) → ws4 수정 중. ws1이 실 업로드 JPEG 4/4 확인 |
-| G3 전화 대화 | | | |
-| G4 동시 실행 + 역질의 | 12:2x | ⚠️ 무발신 PASS | 역질의 왕복·카드 v3·B 재조회 실서버 PASS(ws7). 실통화 동시는 G3 뒤 |
+| G3 전화 대화 | 12:54–12:57 | ✅ 실통화 PASS (고지 청취는 수신자 확인 대기) | say 1통 + bridge 1통, recording=False, 아래 기록 |
+| G4 동시 실행 + 역질의 | 12:56 | ✅ 실통화 중 역질의 PASS (A 동의는 가짜 안경·도구 호출로 대신) | 요청→B 송신 3.8초, 아래 기록 |
 | 길안내 | 12:2x | ✅ 가짜 GPS PASS | 목적지 교체·도착 확인 실서버(ws7), 실 TMAP(ws5). 실외 보행은 대본 |
 | 동결 | | | |
 
@@ -45,3 +45,13 @@
 - [게이트] ws6 실서버 재실행(06cdf76): 고지 첫 음성 2.9초, 답 2.0–2.6초, clear 0.35초, 유실 0, 종료 F8 안내 확인. GPS·사진 없는 인시던트에서 B가 '위치 아직 확인 안 됨'(지어내지 않음). 남은 것: 실통화(사람 신호), G1 실안경
 - [게이트] ws7 최신 코드 무발신 전체 E2E + 1920×1080 상황판 PASS(DEMO-001, 10.15초): 카드 v2→v3, B 문구 미전송 표시, 목적지 교체, 도착 HUD 일치. G6 check_all 5 PASS/0 FAIL/1 SKIP. 캡처 runtime/ws7-projector/. 공유 서버 비어 있음 — 실안경 G1·실통화 대기
 - [완료] ws1 A6·A7(341a515) — 통화 4상태·역질의·한국어 자막 HUD, bridge 예비 48k→16k·440Hz 출력. 10_DEVICE_TEST §4에 링크
+
+### 12:54–12:57 실통화 G3·G4 (사람 직접 승인, 수신자 본인·허용 목록 첫 번호)
+- 1통째 say (ws6): 12:54:41 발신, createCall 201 **recording=False**, initiated→ringing +2.7s→in-progress +9.1s→completed +19.3s normal_clearing, 10초. StatusCallback·voiceml 서명 통과
+- 2통째 bridge, DEMO-002 (ws7 가짜 안경: SOS→CU 사진→카드 v2 "CU 대치메트로칸점", 공식 목록 일치):
+  - SOS→카드 v2 3.5초 / 발신 queued→ringing 2.1초→in-progress 8.1초 / 스트림 시작→B 고지 첫 음성 2.0초
+  - 역질의: B `requestEvidence(building_number)` → A 동의(ws7이 `/tools/a/answerEvidenceRequest` 대신 호출 — 실안경·A 음성 아님) → 증거 촬영·업로드 → 카드 v7 "10 테헤란로88길" (판독 2.8초) → B에게 "방금 찍은 사진에 건물번호 10이라고 적혀 있어요." **speak 성공(reply_sent_at)**. 요청→B 송신 3.8초
+  - completed normal_clearing, 약 90초. A에게 "모의 신고 전화가 끝났어요. 90초쯤 통화했어요." (F8), B history 저장
+- 수신자 확인 필요: 1통째 고지문 청취, 2통째 B 말투·역질의 답이 통화에서 들렸는지
+- 발견·조치: 스모크 bridge는 request_call을 거치지 않아 통화 중에도 pending_question=call_consent가 남음 → in-progress 때 비우도록 수정(다음 재시작 반영)
+- 리스크: 서버 재시작마다 seq가 1부터라 `runtime/logs/DEMO-00n.jsonl`에 여러 회차가 이어 붙음 → 발표 지표는 `metrics.py --last`, 녹화 회차 전 로그 폴더 비우기(사람)

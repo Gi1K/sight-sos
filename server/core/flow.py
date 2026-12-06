@@ -426,6 +426,8 @@ async def on_call_status(call_id: str, status: str, hangup_cause: str | None = N
     en = _en()
     if status == "in-progress":
         _call_started[inc.incident_id] = now_ms()
+        if inc.pending_question == "call_consent":  # 다른 경로(스모크 등)로 이미 걸렸으면 동의 질문은 끝난 것
+            inc.pending_question = None
     if status == "ringing":
         await hub.hud(["Test call ringing" if en else "신고 전화 연결 중", "", ""], "warn")
     elif status == "in-progress":
