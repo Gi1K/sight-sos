@@ -65,3 +65,18 @@
 - **보행 중 이탈·재조회** `uv run python scripts/gps_replay.py --from f_dd1b6590 --to f_be5ce8e4 --save runtime/ws5_rehearsal.json --speed 20 --accuracy 10 --jitter 60` → 연속 이탈 → 경로 재조회(`navigation_route_requested`, `reroute=true`) → 새 도보 경로 수신.
 
 격리 루프백 서버에서 두 명령을 실제 TMAP과 안경 WebSocket으로 검증했다. 정상 보행은 재조회 0회로 도착 확인, 이탈 보행은 약 5.5초에 첫 재조회와 새 경로 수신을 확인했다. 60m 오차를 끝까지 주면 재조회가 반복되며 이번 실행은 6회였다. 로그는 `runtime/ws5-rehearsal-check-122336/`에 있다.
+
+### 발표 상황판 지도
+
+- `03b8f43`의 `GET /api/nav/route`는 활성 TMAP 경로의 `[lng, lat]`와 `route_id`를 반환한다. 일시정지·도착·경로 조회 중에는 빈 좌표를 반환하고 같은 목적지의 재조회로 경로가 채택되어도 ID가 바뀐다. 계약과 라우터 등록은 lead의 `029641f`에 반영됐다.
+- `e2d949c`의 지도는 고정 Leaflet 1.9.4 CDN과 OpenStreetMap 래스터, 실제 TMAP 경로선, 현재 위치와 목적지 마커를 쓴다. Chrome 1920×1080 및 390px에서 화면, 이탈 시 경로 제거·복귀, CDN 장애 시 기존 패널 동작을 확인했다. 1080p 캡처는 `runtime/ws5-demo-map/1920x1080.png`에 있다. `/demo?mode=record`에서는 CDN·타일·경로 API 요청이 모두 0건이었다. [OpenStreetMap 타일 출처](https://www.openstreetmap.org/copyright)
+- `uv run pytest -q tests/test_nav_route.py tests/test_nav_flow.py tests/test_hud_mirror.py` 8개 통과. G1 공유 서버는 재시작하지 않았고 WS1과 WS7에 API·화면 변경을 각각 전달했다.
+
+### 14:10 야외 보행 · 제니스타워 지상 입구 출발
+
+13:49 KST에 제니스타워(역삼로 557) TMAP 입구점 `37.505071, 127.064157`로 재조회했다. 공식 목록에서 대치으뜸점이 직선 **414m**, 메트로칸 두 점포가 **445m**다. 이 출발점은 1.5km 이내에 공식 지정 시설이 있어 편의점 POI 예비 목록 전환 조건에 해당하지 않는다. 등록 자료의 점포 영업 여부는 미확인이다.
+
+1. **최초 목적지 안내와 도착** — 지상 입구에서 안경 GPS 확인 후 대치으뜸점 `f_be5ce8e4`(삼성로76길 16) 선택. TMAP 실응답 **454m · 5분 27초**. 역삼로 399m 후 `국밥집며느리 대치댁` 지점 우회전, 남은 55m 안내가 바뀌는지 본다. 목적지 20m 이내에서 도착 확인 질문, 착용자 답 뒤 `confirmed`와 점포 입구를 확인한다.
+2. **다른 건물로 목적지 교체** — 같은 출발점에서 대치으뜸점 안내가 뜬 뒤 “다른 데 알려줘”로 CU 대치메트로칸점 `f_dd1b6590`(테헤란로88길 10, 110호)을 선택한다. 입구 기준 TMAP 실응답 **640m · 7분 52초**. 지도와 HUD의 목적지 교체를 확인하고, 역삼로 288m 후 `이마트24 대치휘문점` 지점 우회전 안내와 메트로칸 입구를 확인한다. 움직인 뒤 교체하면 그 GPS에서 새 경로를 계산한다.
+
+두 회차 모두 `GPS_MODE=live`, `NAV_MODE=tmap`. GPS 오차가 50m를 넘으면 방향 안내가 멈추는지 확인한다. 발신은 사람 신호가 있을 때만 한다.
