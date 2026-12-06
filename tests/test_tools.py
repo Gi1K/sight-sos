@@ -27,6 +27,7 @@ def _cfg(monkeypatch, tmp_path):
     # .env 스위치와 무관하게: 기본은 꺼 두고, 켜서 보는 테스트가 직접 켠다
     monkeypatch.setattr(settings, "AUTO_CALL", False, raising=False)
     monkeypatch.setattr(settings, "DISPATCH_RELAY", False, raising=False)
+    monkeypatch.setattr(settings, "PHONE_MODE", "agora_bridge")  # browser 인사말 테스트는 직접 바꾼다
     monkeypatch.setattr(flow, "LOG_DIR", tmp_path)
 
 
