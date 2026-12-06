@@ -62,16 +62,47 @@ await manager.close_phone_bridge(seq)           # 지표를 인시던트 로그�
 - `fake_glasses.py --mic`로 에이전트 A와 한국어 왕복: `GLASSES_AUDIO=bridge` + ws3 `start_agent_a` + flow 연결이 있어야 한다.
 - G3 실서버 전화 왕복: ws6 `/ws/phone` + ws3 `start_agent_b`가 있어야 한다. 브리지 쪽은 12/5와 같은 호출 순서 + 셀프테스트로 확인됨.
 
-## 기기 확인용 (`10_DEVICE_TEST.md` 대본에 넣을 후보 — lead에게 요청)
-기본 모드(whip)에서 안경을 빌렸을 때 1분:
-1. 앱을 열면 서버 로그에 `glasses registered` → HUD에 "SIGHT SOS / 대기 중".
-2. 템플 버튼 → 서버 로그 `sos` → HUD "SOS 시작".
-3. 30초 가만히 둔 뒤에도 연결 유지(15초 ping). 끊겼다면 서버 로그 `glasses disconnected`.
-4. Wi-Fi를 껐다 켜서 재접속 → `glasses reconnected` 없이 새 `glasses registered`, HUD 다시 표시.
+## 한 장: 안경 음성 예비안 `GLASSES_AUDIO=bridge` 전환 (코드 수정 없음)
+**언제**: 실기기에서 레시피 WHIP이 안 붙을 때만 (G1 실패). 기본은 `whip` 그대로 둔다.
 
-WHIP이 실기기에서 실패했을 때만(bridge 예비):
-5. `.env`에 `GLASSES_AUDIO=bridge`, `DEBUG_TONE=1` → 앱을 열면 **1초 "삐" 소리**가 안경 스피커에서 나는지(서버→안경 PCM 재생 확인).
-6. 말했을 때 서버 로그 종료 줄의 `mic_frames`가 늘어나는지, 에이전트가 말하는 동안 `mic_dropped`가 늘어나는지(반이중).
+**음성 경로**: 안경 마이크 → `/ws/glasses` 바이너리(PCM16 16k) → 서버 브리지(uid 8001) → Agora `sos-glasses` → 에이전트 A(uid 1000) → 브리지 → `/ws/glasses` 바이너리 → 안경 스피커. 제어 메시지(GPS·SOS·촬영·HUD)는 모드와 상관없이 같은 소켓.
+
+**전환 (1분)**
+1. `.env`에서 `GLASSES_AUDIO=bridge` (스피커 확인까지 하려면 `DEBUG_TONE=1`도).
+2. `server` 패널에서 서버 재시작 (`.env`는 `--reload`로 다시 읽히지 않는다).
+3. 안경 앱을 다시 연다 → `hello` 때 서버가 브리지를 열고(flow가 에이전트 A를 시작) 음성이 이 경로로 흐른다.
+   - 안경 앱이 마이크 PCM을 보내고 받은 PCM을 재생해야 한다 = ws1 A7. 그게 없으면 이 모드는 **가짜 안경으로만** 동작한다.
+
+**기기 없이 먼저 확인 (Mac)**
+```bash
+uv run python scripts/bridge_selftest.py            # Agora 왕복 자체: PASS
+uv run python scripts/fake_glasses.py --mic         # 서버가 bridge 모드일 때: Mac 마이크·스피커로 에이전트 A와 한국어 왕복
+```
+
+**정상일 때 서버 로그** (`runtime/logs/server.jsonl`)
+- `glasses registered` → `bridge start channel=sos-glasses uid=8001 listen=1000 …` → `bridge connected … in 0.3s` → `glasses audio bridge attached`
+- 끊길 때 `glasses disconnected mic_frames=N mic_dropped=M agent_chunks=K` — N>0이면 마이크가 올라온 것, K>0이면 에이전트 음성이 내려간 것, M>0이면 반이중 게이트가 동작한 것.
+
+**증상별**
+| 증상 | 볼 곳 |
+|---|---|
+| HUD에 "음성 연결 실패 / 버튼으로 SOS" | 브리지 접속 실패. 로그의 `glasses bridge unavailable: …` (토큰·네트워크). SOS 버튼·촬영·HUD는 계속 된다 |
+| `DEBUG_TONE=1`인데 "삐" 소리가 안 남 | 안경 쪽 PCM 재생 문제(서버는 보냄: `agent_chunks`≥10) |
+| `mic_frames=0` | 안경이 마이크 바이너리를 안 보냄 (앱·권한 `RECORD_AUDIO`) |
+| 에이전트가 자기 말을 듣고 다시 답함 | 반이중 꼬리 300ms가 짧음 → `glasses_ws.HALF_DUPLEX_TAIL_S` (코드 상수, ws2에게) |
+| 에이전트가 답이 없음 | `agent_a_started` 인시던트 로그·`/api/state`의 `agent_a.id` 확인 (ws3·lead) |
+
+**그래도 안 되면**: `GLASSES_AUDIO=browser` (폰 브라우저가 uid 8001로 대화, 발표에서 "착용자 음성은 폰 브라우저로 시연" 명시 — `07_SAFETY_DEMO_FALLBACKS.md`).
+**되돌리기**: `GLASSES_AUDIO=whip`, `DEBUG_TONE=0`, 서버 재시작.
+
+## 기기를 빌렸을 때 (`10_DEVICE_TEST.md` 대본 후보 — lead에게 요청)
+기본 모드(whip) 1분:
+1. 앱을 열면 서버 로그 `glasses registered` → HUD "SIGHT SOS / 대기 중".
+2. 템플 버튼 → 인시던트 로그 `sos` → HUD "SOS 시작".
+3. 30초 가만히 둔 뒤에도 연결 유지(15초 ping).
+4. Wi-Fi를 껐다 켜서 재접속 → 새 `glasses registered`, HUD 다시 표시.
+
+bridge 예비(WHIP 실패 때만): 위 "전환" 1–3 → "삐" 소리 → 한마디 하고 앱을 닫아 `mic_frames`·`agent_chunks` 확인.
 
 ## 12:10 충돌 창 수정 (libAgoraRtcKit abort)
 - 원인: `AgoraService`를 initialize만 하고 release 없이 프로세스가 끝나면 libAgoraRtcKit이 종료 때 `abort()` → macOS "Python이 예기치 않게 종료됨" 창 + `~/Library/Logs/DiagnosticReports/Python-*.ips`.
