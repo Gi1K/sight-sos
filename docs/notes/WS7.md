@@ -93,3 +93,10 @@ lead의 WS7 시작 신호 뒤 `POST /api/reset` HTTP 200(`next_seq=1`)으로 시
 - 실제 추가 관측은 v2 → v3에서 반영됐다. 길안내 보행 후 현재 카드는 v20이었고, 역질의 패널은 v2 → v3를 유지했다. B 답변 문구는 “방금 찍은 사진에 건물번호 10이라고 적혀 있어요.”였고 전송 시각은 null이었다. UI는 ‘B 답변 준비 · 미전송’을 표시했다.
 - 12:31:52에 세븐일레븐 대치으뜸점 → CU 대치메트로칸점 교체가 표시됐다. 도착 확인 후 안경 HUD 세 줄이 서버 값과 일치했다. 마지막 통화 상태 none, 안경 연결 false를 확인하고 lead에 **끝**으로 인계했다.
 - 로컬 증거는 [목적지 교체 화면](../../runtime/ws7-projector/live-reroute-1920x1080.png), [도착 확인 화면](../../runtime/ws7-projector/live-arrival-1920x1080.png), [데이터 대조 결과](../../runtime/ws7-projector/live-check.json), [E2E 출력](../../runtime/ws7-projector/live-e2e.txt)에 보관했다.
+
+## 12:55 실통화 · DEMO-002 가짜 안경 A측
+
+- 초기화 뒤 가짜 안경이 모의 GPS와 키 SOS를 보냈다. CU 표지 JPEG(`cef57674`)로 카드 v2·`call_consent` 확인 후 12:55:26 KST에 WS6에 ‘준비’를 전달했다. 발신은 WS6이 담당했다.
+- 통화 연결 12:55:50. 12:56:52 B가 건물번호를 요청했다(`700f7250`). `asked_wearer`와 `evidence_consent`를 확인한 뒤 지시된 A 동의 도구를 호출했다. 주소판 JPEG(`e7a26f1f`)의 건물번호 10이 v6 → v7에 반영됐다. 통화 상태 이벤트들이 첫 카드 이후의 버전을 올렸다.
+- 요청 후 2.820초에 카드 관측이 완료됐고, 3.778초에 Agora speak 성공을 확인했다(`reply_sent_at=1796529416010`). 전송 문장은 “방금 찍은 사진에 건물번호 10이라고 적혀 있어요.”였다.
+- 12:57:20 `completed / normal_clearing`에서 안경 연결이 유지된 스냅샷을 저장한 뒤 닫았다. 최종 카드 v8. [종료 순간 상태](../../runtime/ws7-call-20261206-125522/state-final.json) · [안경 종료 후 상태](../../runtime/ws7-call-20261206-125522/state-disconnected.json) · [이번 회차 JSONL](../../runtime/ws7-call-20261206-125522/incident.jsonl) · [서버 원본](../../runtime/logs/DEMO-002.jsonl)
