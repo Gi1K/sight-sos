@@ -6,6 +6,18 @@
 > - 진행 기록은 **내 `docs/notes/<레인>.md`에만** 쓴다 (`- [완료] A3 …`, `- [진행] A4 …`). 이 파일은 lead만 고친다 (동시 편집 충돌 방지).
 > - 다른 레인 결과가 필요하면 계약(`03_CONTRACTS.md`)대로 가짜를 만들어 먼저 진행한다. 기다리지 않는다.
 
+## 14:05 현황 (레인 노트·커밋 기준 요약 — 항목별 세부는 각 `docs/notes/<레인>.md`)
+| 레인 | 끝난 것 | 남은 것 / 진행 중 |
+|---|---|---|
+| lead | L1–L6, L8(`scripts/metrics.py`), 자동 신고 카운트다운(`AUTO_CALL`), `NAV_VOICE`, 14:05 출발 점검표 | L7 G1 최종 판정, L9 야외 결과 `OUTDOOR.md`(비어 있음), 통화 요약·출동 전달(`DISPATCH_RELAY`, 14:1x 작업 중) |
+| ws1 | A1–A7, A9 HUD 녹색 미니맵, 촬영 복귀 재시도, (0,0) GPS 차단, 13:53 동결 빌드 | 실안경 야외 가독성·재촬영 확인 |
+| ws2 | B1–B6 (실서버 브리지 부하·지연 측정), `/ws/glasses` 자리 규칙 | 전화 음질(16k→8k 필터, 14:0x 커밋) 실통화 확인 |
+| ws3 | C1–C9, `cancelAutoCall`·카운트다운 규칙, '도와줘' 첫 응답 대피 우선 | B 음질 지시문 실통화 확인, C10 영어 |
+| ws4 | D1–D9, 실안경 첫 사진 판독 | 야외 실제 간판 판독 |
+| ws5 | E1–E8, 활성 경로 API `/api/nav/route`, 상황판 지도 | 야외 실보행 두 경로 |
+| ws6 | F1–F8 (`Record:false`), 실통화 2통, 벨 울리는 동안 미리 준비, 재시작 뒤 예전 통화로 돌아가던 발신 키 버그 수정 | 미리 준비의 실전화망 첫 음성 실측 |
+| ws7 | G1–G7, 무발신 전체 E2E, 1920×1080 상황판, OBS 녹화 화면·A4, 14:05 출발 판정 | 녹화 회차 보관, 리허설 |
+
 ## lead — 통합·흐름·공유 카드
 - ✅(12/6 아침 준비됨, 규정 확인 후 사용) L1 부트스트랩: `pyproject.toml`(Python 3.12, deps), `server/config.py`, `server/core/models.py`(계약 §3 그대로), `core/state.py`, `core/hub.py`, `server/app.py`(라우터 있는 것만 붙임, `/healthz`, `/api/state`) → 전원에게 알림
 - ✅(준비됨) L2 `app.py`: `/api/agent-a/register`, **`/voice/*` → 레시피 서버(:8787) 프록시**(`RECIPE_SERVER_URL`), 서버 시작 시 Agora 서비스 미리 초기화(ws2 `get_service`)

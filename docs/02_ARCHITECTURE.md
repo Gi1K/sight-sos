@@ -33,7 +33,7 @@
 | # | 방향 | 무슨 일 | 구현 지점 |
 |---|---|---|---|
 | ① | A → B | 착용자의 "도와줘"·사진·GPS가 카드에 쌓이고, B가 그 카드로 답한다 | A `startSOS` → flow → 카드 / B `getSituation`, `getLatestSituation` |
-| ② | A → B | 착용자 동의 → A `requestTestCall(consent=true)` → 서버가 B를 시작하고 발신 | `flow.request_call` → `phone_call.place_call` |
+| ② | A → B | 착용자 동의 → A `requestTestCall(consent=true)` → 서버가 B를 시작하고 발신. **`AUTO_CALL=1`이면** `startSOS` 뒤 `AUTO_CALL_DELAY_S`초 카운트다운 끝에 자동 발신, 착용자가 “취소”하면 A `cancelAutoCall` | `flow.request_call` → `phone_call.place_call` / `flow.cancel_auto_call` |
 | ③ | B → A | 통화 연결·실패를 서버가 A로 알린다 ("전화 연결됐어요") | `/phone/status` → `flow.on_call_status` → `announce` |
 | ④ | B → A → B | **역질의 (핵심)**: 상대 "건물번호 보여요?" → B → A → 착용자 → 새 사진 → B가 답 | B `requestEvidence` → `flow.request_evidence` → `announce` → A `answerEvidenceRequest` → 촬영 → 카드 → `tell_agent_b` |
 
@@ -41,17 +41,20 @@
 
 **SOS → 관측 → 발신**
 ```
-착용자 "도와줘" ─▶ A ─(startSOS)─▶ flow: 인시던트 생성, 안경에 capture ─▶ 즉시 "SOS 시작했어요"
+착용자 "도와줘" ─▶ A ─(startSOS)─▶ flow: 인시던트 생성, 안경에 capture, 가장 가까운 안심지킴이집 길안내 시작
+   ─▶ 즉시 A: "같이 있을게요. 가장 가까운 안심지킴이집은 ○○, ○○미터예요. <첫 방향> 신고 전화는 제가 따로 걸게요. 원치 않으면 취소라고 하세요."
+   ─▶ HUD: [→ 목적지, 첫 방향, "신고 전화 N초 · 취소"]          (12/6 13:5x 변경: 대피 안내가 먼저)
 안경 촬영 ─▶ /api/photo ─▶ flow.on_photo ─▶ vlm ─▶ card.apply_observation ─▶ 카드 v2
-flow ─(speak)─▶ A: "CU 대치메트로칸점 간판이 보여요. 테스트 신고 전화 걸까요?"
-착용자 "응" ─▶ A ─(requestTestCall consent=true)─▶ flow ─▶ 에이전트 B 시작 ─▶ createCall(Url)
+AUTO_CALL=1: 카운트다운 끝 ─▶ request_call(True)  /  "취소" ─▶ A cancelAutoCall ─▶ HUD "자동 신고 취소됨"
+AUTO_CALL=0: flow ─(speak)─▶ A: "CU 대치메트로칸점 간판이 보여요. 테스트 신고 전화 걸까요?" ─▶ 착용자 "응" ─▶ A requestTestCall(consent=true)
+flow ─▶ 에이전트 B 시작 ─▶ createCall(Url) (벨이 울리는 동안 브리지·고지문 미리 준비)
 상대가 받음 ─▶ /phone/voiceml(서명) ─▶ <Connect><Stream> ─▶ /ws/phone start ─▶ 브리지 9001 ─▶ speak(B, 고지문)
 상대 질문 ⇄ B (카드 기반 답)
 ```
 
 **길안내 (A 단독, 코드 계산)**
 ```
-flow ─(speak)─▶ A: "가장 가까운 안심지킴이집은 ○○, 120m예요. 안내할까요?" ─▶ A startNavigation
+startSOS가 가장 가까운 안심지킴이집으로 바로 시작 (따로 묻지 않음, 12/6 13:5x 변경) — 예전: "안내할까요?" ─▶ A startNavigation
 TMAP 경로 ─▶ GPS마다 nav.progress ─▶ HUD 갱신, 안내 지점이 바뀔 때만 speak
 20m 이내 ─▶ "도착했나요? 도움 받았는지 알려 주세요" ─▶ A confirmArrival (착용자 응답만 기록)
 가는 도중 "다른 데 알려줘" ─▶ A findHelpPlace(excludeCurrent) ─▶ 현재 GPS 기준 후보 ─▶ 고르면 A startNavigation(새 placeId) ─▶ TMAP 재조회 ─▶ HUD 목적지·안내 즉시 교체
