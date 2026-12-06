@@ -55,3 +55,4 @@
 - 수신자 확인 필요: 1통째 고지문 청취, 2통째 B 말투·역질의 답이 통화에서 들렸는지
 - 발견·조치: 스모크 bridge는 request_call을 거치지 않아 통화 중에도 pending_question=call_consent가 남음 → in-progress 때 비우도록 수정(다음 재시작 반영)
 - 리스크: 서버 재시작마다 seq가 1부터라 `runtime/logs/DEMO-00n.jsonl`에 여러 회차가 이어 붙음 → 발표 지표는 `metrics.py --last`, 녹화 회차 전 로그 폴더 비우기(사람)
+  - 증거 보관(ws7): runtime/ws7-call-20261206-125522/{state-final.json,incident.jsonl}, 요청 id 700f7250, reply_sent_at=1796529416010
