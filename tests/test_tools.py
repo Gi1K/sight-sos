@@ -194,7 +194,7 @@ def test_seen_texts_dedup():
 
 def test_asr_hint_prompt_minimal():
     assert "prompt" not in aa.asr_config("a")["params"]["input_audio_transcription"]
-    assert aa.asr_config("b")["params"]["input_audio_transcription"]["prompt"] == "편의점, 경찰"
+    assert "prompt" not in aa.asr_config("b")["params"]["input_audio_transcription"]
 
 
 # ───────────── A: 장소 ─────────────

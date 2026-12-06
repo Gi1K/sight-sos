@@ -104,3 +104,9 @@ TTS 질문 6개를 μ-law 8kHz 왕복(전화 음질) + 앞뒤 잡음, 맨 앞에
 ## 다른 레인에
 - lead: `tests/test_flow.py` 2개 실패는 WS3 아님 — ws6 `routers/phone.py`가 app import 때 `server.services.phone_call`을 로드해 패키지 속성으로 남아서 `sys.modules[...]=None` 모킹이 안 먹는다 (`test_skeleton.py + test_flow.py`만으로 재현). `monkeypatch.delattr(server.services, "phone_call", raising=False)` 추가 필요.
 - lead: 키 SOS 뒤 음성 `startSOS(userStatement)`는 진행 중 인시던트를 그대로 돌려줘서 진술이 카드에 안 들어간다. 필요하면 flow에서 빈 `user_statement`를 채우는 것을 고려.
+
+## 15:5x B ASR 힌트 완전 제거
+- 15:53 DEMO-002 실통화: 수신자 첫 발화 전사가 "편의점, 경찰편의점, 경찰편의점, 경찰네, 무슨 일이에요?" — 남겨 둔 두 단어 힌트(ASR_HINT_B)가 통화 첫머리(무음·접속음 구간)에 그대로 전사됨. 12:4x 왕복 시험(녹음 파일, 잡음 구간 짧음)에서는 재현되지 않았던 누출.
+- 수정: `asr_config`에서 A·B 모두 `prompt` 없음. ASR prompt를 넣는 곳은 이 함수 하나뿐(grep 확인). 테스트도 B에 prompt 없음을 단언.
+- 대가: 8kHz에서 "편의점·경찰" 오인식 가능 — B LLM이 문맥으로 흡수. 누출(없는 말을 들은 것으로 처리)보다 낫다.
+- 적용: asr_config는 Python 코드라 **서버 재시작 뒤** 다음 통화부터 (프롬프트 .md와 달리 매 통화 다시 읽지 않음).
