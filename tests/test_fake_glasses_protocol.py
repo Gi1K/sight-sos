@@ -428,3 +428,61 @@ async def test_no_call_run_stops_before_sos_if_auto_call_is_on():
         with pytest.raises(e2e_fake.CheckFailed, match="AUTO_CALL=0"):
             await e2e_fake.run(server, TOKEN, SECRET)
     assert not rig.tools and rig.inc is None
+
+
+async def test_auto_demo_voice_events_cache_and_playback_order(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    import openai
+    from scripts import auto_demo
+
+    monkeypatch.setattr(auto_demo, "DIR", tmp_path)
+    monkeypatch.setattr(demo, "VOICE_DIR", tmp_path)
+    monkeypatch.setattr(demo, "_tts_lock", asyncio.Lock())
+    journal = auto_demo.Journal()
+    roles = ["wearer", "a", "b", "callee"]
+    for role in roles:
+        journal.add(role, f"{role} 테스트 문장")
+    calls = []
+
+    class SpeechClient:
+        def __init__(self, **kwargs):
+            self.audio = SimpleNamespace(speech=self)
+        async def __aenter__(self):
+            return self
+        async def __aexit__(self, *exc):
+            pass
+        async def create(self, **kwargs):
+            calls.append(kwargs)
+            return SimpleNamespace(content=b"cached-audio")
+
+    monkeypatch.setattr(openai, "AsyncOpenAI", SpeechClient)
+    app = FastAPI()
+    app.include_router(demo.router)
+    audio_path = f"/api/demo-voice/{journal.id}"
+    headers = {"X-Demo-Playback": "ended"}
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app, client=("127.0.0.1", 1234)),
+                                 base_url="http://localhost") as client:
+        events = (await client.get("/api/demo-voice")).json()["events"]
+        assert [e["role"] for e in events] == roles
+        for seq in (1, 1, 2, 3, 4):
+            response = await client.get(f"{audio_path}/{seq}/audio")
+            assert response.status_code == 200 and response.content == b"cached-audio"
+        assert [c["voice"] for c in calls] == ["nova", "marin", "cedar", "alloy"]
+        assert all(c["model"] == "gpt-4o-mini-tts" for c in calls)
+        assert (await client.post(f"{audio_path}/2/played", headers=headers)).status_code == 409
+        assert (await client.post(f"{audio_path}/1/played", headers=headers)).is_success
+        assert (await client.post(f"{audio_path}/1/played", headers=headers)).is_success
+        await journal.heard(1, timeout=.5)
+        res = await client.get("/api/demo-voice", params={"run": journal.id, "after": 3})
+        assert [e["seq"] for e in res.json()["events"]] == [4]
+        assert (await client.get(f"{audio_path}/5/audio")).status_code == 404
+        assert (await client.post(f"{audio_path}/2/played", headers={**headers,"x-forwarded-for":"192.0.2.1"})).status_code == 403
+
+
+async def test_auto_demo_refuses_real_phone_before_reset(monkeypatch):
+    from scripts import auto_demo
+    async def real_phone(_):
+        return {"settings": {"phone_mode": "agora_bridge", "auto_call": True}}
+    monkeypatch.setattr(auto_demo.Scenario, "state", real_phone)
+    with pytest.raises(RuntimeError, match="sim"):
+        await auto_demo.main(use_open_screen=True)

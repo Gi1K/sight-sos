@@ -129,3 +129,9 @@ WS5와 `demo.html`에서 `WS5 MAP START/END`로 표시한 CSS·HTML·JS 세 구�
 [전체 E2E 출력](../../runtime/ws7-outdoor-check/final-e2e.txt) · [종료 스냅샷](../../runtime/ws7-outdoor-check/final-state.json) · [일괄 점검](../../runtime/ws7-outdoor-check/check-all.txt) · [VLM 재검](../../runtime/ws7-outdoor-check/vlm-recheck.txt) · [녹화 화면 검증 예시](../../runtime/ws7-outdoor-check/record-1920x1080.png)
 
 독립 Agora 시험 채널을 A와 B 각각 열고 실제 speak/history → WS7 발화 조회 함수를 확인했다. A의 시험 문장은 speak 호출 뒤 0.91초, B는 0.56초에 확인됐고 각 세션은 종료했다. 실전화는 사용하지 않았다. 정상 발표 모드에서는 Leaflet 타일·경로선과 6단계 타임라인·말풍선·공유 카드가 1920×1080에 함께 들어갔다. 녹화 모드는 480:352 HUD를 약 845×620으로 확대하고 KST 시계를 별도로 갱신한다. [발화 실측](../../runtime/ws7-outdoor-check/real-caption-check.txt) · [지도 포함 기본 화면 검증 예시](../../runtime/ws7-outdoor-check/demo-1920x1080.png)
+
+## 실내 자동 시연 · 공유 서버 1회
+
+`uv run python scripts/auto_demo.py`로 인증 초기화부터 시연 종료까지 **134.5초**가 걸렸다. `DEMO-001`에서 가짜 안경이 CU 사진과 동의 후 주소판 사진을 보냈다. B에게 “방금 찍은 사진에 건물번호 10이라고 적혀 있어요.”가 전송됐다. 모의 수신자의 출동 응답이 기록됐고, 제니스타워 입구에서 세븐일레븐 대치으뜸점까지 454m 경로를 120초간 재생했다. 착용자의 “도착했어” 뒤 길안내가 `confirmed`, 모의 통화가 `completed`로 끝났다.
+
+녹화 화면에서 음성 26개의 재생 종료를 순서대로 확인했다. 착용자 3회, A 12회, B 7회, 모의 수신자 4회였다. 최종 상태는 가짜 안경 연결 해제, 실발신 0건이다. [시연 출력](../../runtime/auto_demo/shared-trial.log) · [발화 순서](../../runtime/auto_demo/shared-events.json) · [종료 상태](../../runtime/auto_demo/shared-final-state.json)

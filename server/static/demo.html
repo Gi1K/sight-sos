@@ -178,6 +178,14 @@ html.record,html.record body {background:#000;overflow:hidden}
 .rec-bottom .exchange h2 {font-size:1.4cqw}.rec-bottom #loopStatus {font-size:1cqw;margin:.15cqw 0}
 .rec-bottom .path {margin:0}.rec-bottom .flow-direction,.rec-bottom .loop-result {display:none}
 .rec-bottom .steps {padding:0}.rec-bottom .steps li {font-size:1.06cqw;min-height:1.58cqw}
+
+#voiceConsole {display:none}
+.record.voice-on #voiceConsole {height:100%;display:flex;flex-direction:column;justify-content:center;padding:3cqw;color:var(--ink);border-top:2px solid var(--accent)}
+.voice-meta {display:flex;justify-content:space-between;align-items:center;gap:1cqw;font-size:1.15cqw;color:var(--muted)}
+#voiceWho {font-size:1.65cqw;color:var(--accent);margin-top:3cqw}
+#voiceSubtitle {font-size:clamp(1.4rem,2.45cqw,3.1rem);line-height:1.28;margin:1cqw 0;min-height:5.4em;letter-spacing:-.04em;word-break:keep-all;overflow-wrap:anywhere}
+#voiceNav {border-top:1px solid var(--line);padding-top:1cqw;font-size:1.15cqw;color:var(--muted)}
+#voiceUnlock {border:1px solid var(--accent);background:#102314;color:var(--accent);font:inherit;font-size:1.4cqw;padding:.4cqw 1cqw;cursor:pointer}
 </style>
 <!-- WS5 MAP START: CSS -->
 <style>
@@ -311,7 +319,13 @@ html.record,html.record body {background:#000;overflow:hidden}
 <footer><span id="sync">마지막 수신 대기</span><a id="recordLink" href="?mode=record">OBS 녹화 화면 ↗</a><a href="/static/rtc_client.html">브라우저 음성 ↗</a></footer>
 </main>
 <section id="recordCanvas" aria-label="OBS 녹화 화면">
-  <div class="rec-camera" aria-label="아이폰 카메라 합성 자리"></div>
+  <div class="rec-camera" aria-label="아이폰 카메라 또는 자동 시연 자막">
+    <section id="voiceConsole" aria-label="자동 시연 음성">
+      <div class="voice-meta"><span>자동 시연 · 합성 음성</span><span id="voiceState">시작 대기</span></div>
+      <strong id="voiceWho">착용자</strong><p id="voiceSubtitle" aria-live="polite">시연 시작을 기다립니다.</p>
+      <button id="voiceUnlock" hidden>소리 켜기</button><p id="voiceNav"></p>
+    </section>
+  </div>
   <div class="rec-right">
     <div class="rec-top"><span>안경 HUD · <span id="recHudTime">수신 대기</span></span><time class="rec-clock" id="recClock"></time></div>
     <div class="hud-frame" id="recFrame"><div class="hud-replica">
@@ -658,8 +672,129 @@ function refreshSpeech(snapshot) {
     }).catch(() => { if (key === speechKey) { caption("A",""); showB(""); } })
     .finally(() => { speechPending = false; });
 }
+// voice=1 is the opt-in narrated indoor presentation. One player owns the queue.
+const voiceMode = recordMode && new URLSearchParams(location.search).get("voice") === "1";
+const roleNames = {wearer:"착용자",a:"A · 안경 동행자",b:"B · 전화 대리인",callee:"자동 모의 수신자"};
+if (voiceMode) {
+  document.documentElement.classList.add("voice-on");
+  let session = null;
+  const peers = "BroadcastChannel" in window ? new BroadcastChannel("sightsos-demo-voice") : null;
+  function subtitle(item) {
+    put("voiceWho",roleNames[item.role] || item.role); put("voiceSubtitle",item.text);
+    put("voiceState","● 재생 중"); el("voiceUnlock").hidden = true;
+  }
+  if (peers) peers.onmessage = ({data}) => {
+    if (data?.run !== session?.key) return;
+    const item = session.pending.find(e => e.seq === data.seq);
+    if (item) subtitle(item);
+  };
+  const pinnedRun = new URLSearchParams(location.hash.slice(1)).get("run");
+  const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+  function resetPlayer(key, cursor) {
+    if (session) {
+      session.cancel?.();
+      session.audio.pause();
+      session.audio.removeAttribute("src"); session.audio.load();
+    }
+    el("voiceUnlock").hidden = true;
+    session = {key, cursor, pending:[], busy:false, audio:new Audio(), cancel:null};
+    put("voiceWho","자동 시연"); put("voiceSubtitle","첫 발화 대기");
+  }
+  function preload(s, item) {
+    if (!item.blob) {
+      item.blob = fetch("/api/demo-voice/"+encodeURIComponent(s.key)+"/"+item.seq+"/audio",{
+        headers:{"ngrok-skip-browser-warning":"1"}, signal:AbortSignal.timeout(22000)
+      }).then(r => r.ok ? r.blob() : null).catch(()=>null);
+    }
+  }
+  async function play(s, item, url) {
+    const audio = s.audio;
+    audio.src = url;
+    return new Promise((resolve,reject)=>{
+      const finish = error => {
+        audio.onplaying = audio.onended = audio.onerror = null; s.cancel = null;
+        el("voiceUnlock").onclick = null; el("voiceUnlock").hidden = true;
+        error ? reject(error) : resolve();
+      };
+      s.cancel = () => finish();
+      audio.onplaying = () => {
+        subtitle(item); peers?.postMessage({run:s.key,seq:item.seq});
+      };
+      audio.onended = () => finish();
+      audio.onerror = () => finish(new Error("audio"));
+      const start = () => audio.play().catch(error=>{
+        if (s !== session) return;
+        if (error.name === "NotAllowedError") {
+          put("voiceState","소리 켜기를 눌러 주세요"); el("voiceUnlock").hidden = false;
+          el("voiceUnlock").onclick = start;
+        } else finish(error);
+      });
+      start();
+    });
+  }
+  async function drain(s) {
+    if (s.busy || !s.pending.length) return;
+    s.busy = true;
+    async function consume() {
+      const current = await fetch("/api/demo-voice?run="+s.key+"&after="+s.cursor, {
+        cache:"no-store",headers:{"ngrok-skip-browser-warning":"1"},signal:AbortSignal.timeout(2500)
+      }).then(r=>r.json());
+      if (current.run !== s.key || !current.active) return;
+      while (s.pending.length && s.pending[0].seq <= current.played) s.pending.shift();
+      while (session===s && s.pending.length) {
+        const item=s.pending[0]; preload(s,item);
+        const blob=await item.blob;
+        if (s !== session) return;
+        if (!blob) { item.blob=null; put("voiceState","음성 연결 재시도"); await wait(700); continue; }
+        const url=URL.createObjectURL(blob);
+        try { await play(s,item,url); } finally { URL.revokeObjectURL(url); }
+        if (s !== session) return;
+        // Retry only the acknowledgement if a response is lost. Never replay a completed line.
+        while (s === session) {
+          try {
+            const ack=await fetch("/api/demo-voice/"+encodeURIComponent(s.key)+"/"+item.seq+"/played",{
+              method:"POST", headers:{"X-Demo-Playback":"ended","ngrok-skip-browser-warning":"1"},signal:AbortSignal.timeout(2500)});
+            if (ack.ok || ack.status===403) break;
+          } catch {}
+          await wait(400);
+        }
+        s.pending.shift();
+      }
+    }
+    try {
+      if (navigator.locks) await navigator.locks.request("sightsos-demo-speaker",{ifAvailable:true}, lock=>lock && consume());
+      else await consume();
+    } catch { if (s === session) {put("voiceState","재생 재시도");await wait(800);} }
+    finally { s.busy=false; }
+  }
+  async function pollVoice() {
+    try {
+      const params=new URLSearchParams({run:session?.key || "",after:String(session?.cursor || 0)});
+      const r=await fetch("/api/demo-voice?"+params,{cache:"no-store",headers:{"ngrok-skip-browser-warning":"1"},signal:AbortSignal.timeout(2500)});
+      if (!r.ok) throw new Error();
+      const data=await r.json();
+      if (pinnedRun && data.run !== pinnedRun) return;
+      if (data.run && data.run !== session?.key) resetPlayer(data.run,data.played);
+      if (session && data.active) {
+        for (const item of data.events) {
+          if (item.seq > session.cursor) {session.pending.push(item);session.cursor=item.seq;}
+        }
+        // Synthesize the next two lines while the current line is playing.
+        session.pending.slice(0,3).forEach(item=>preload(session,item));
+        void drain(session);
+      } else if (session && !session.busy) {put("voiceState","재생 종료");}
+    } catch { put("voiceState","음성 서버 연결 대기"); }
+    finally { setTimeout(pollVoice,350); }
+  }
+  pollVoice();
+}
 function recordHud(snapshot, modes) {
   const hud = snapshot.hud;
+  if (voiceMode) {
+    const nav=snapshot.incident?.nav, left=nav?.last?.remaining_m;
+    const dest=nav?.target?.name || "";
+    put("voiceNav", ["제니스타워 입구",dest, Number.isFinite(left) ? "남은 "+Math.round(left)+" m" : ""].filter(Boolean).join(" → "));
+  }
   for (let n=0; n<3; n++) put("rec"+n, hud?.lines?.[n] || "");
   put("recHudTime", at(hud?.ts) || "수신 대기");
   put("recLevel", !hud ? "○ 대기" : hud.level === "warn" ? "△ 주의" : hud.level === "nav" ? "→ 안내" : "● 상태");
@@ -706,6 +841,7 @@ function render(s) {
   if (simulated) modes.push((input === "training" ? "훈련용 표지" : "폰 사진") + " · 실기기 카메라 미연동");
   if (cfg.glasses_audio === "browser") modes.push("착용자 브라우저 음성");
   if (cfg.phone_mode === "browser") modes.push("PSTN 발신 미완성");
+  if (cfg.phone_mode === "sim") modes.push("자동 모의 수신자 · 실발신 없음");
   if (cfg.nav_mode === "static") modes.push("길 안내 미완성 · 직선거리만");
   put("modes", modes.join(" / "));
   showCallReport(call); showTurn(s.hud);

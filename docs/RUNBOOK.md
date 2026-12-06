@@ -1,5 +1,9 @@
 # SIGHT SOS 시연 런북
 
+**실내 유음 자동 시연 · 한 줄** — 저장소 루트에서 `uv run python scripts/auto_demo.py`. 가짜 안경·모의 수신자·녹화 화면이 함께 시작된다. 네 역할의 음성을 재생하고 제니스타워 입구에서 세븐일레븐 대치으뜸점까지 약 2~3분간 걷는다.
+
+서버 설정은 `PHONE_MODE=sim`, `AUTO_CALL=1`, `EVIDENCE_ENABLED=1`, `DISPATCH_RELAY=1`, `GPS_MODE=live`, `NAV_MODE=tmap`을 사용한다. 구동기가 이 값과 빈 안경 연결을 확인한 뒤 인증된 초기화를 한 번 한다. OBS로 소리를 받을 때는 [로컬 유음 녹화 화면](http://127.0.0.1:8000/demo?mode=record&voice=1&input=training)을 브라우저 소스 하나에 열고 같은 명령 뒤에 `--use-open-screen`을 붙인다. 자동 재생이 차단된 화면에서는 **소리 켜기**를 누른다.
+
 > **발표 예비안 — 안경 배터리 부족**　실안경 연결을 닫고 아래 3번에서 한 경로만 고른다. 두 경로 모두 서버 설정은 `PHONE_MODE=sim`이다.
 > 1. **회차 준비(lead).** 앞 회차의 통화와 안경 연결을 먼저 종료한다. 선택한 경로의 설정을 바꿨으면 서버를 재시작한다. `/api/state`의 `settings.phone_mode`와 `settings.auto_call`을 확인하고 [인증 초기화 명령](#3-점검과-리허설)으로 빈 인시던트를 준비한다.
 > 2. **화면.** 지도·카드·모의 GPS는 [훈련 상황판](http://127.0.0.1:8000/demo?input=training), OBS 카메라 합성·HUD·말풍선은 [훈련 녹화 화면](http://127.0.0.1:8000/demo?mode=record&input=training)을 연다.
