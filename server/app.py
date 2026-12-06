@@ -85,6 +85,17 @@ async def lifespan(app: FastAPI):
     app.state.http = httpx.AsyncClient(timeout=httpx.Timeout(60.0, connect=5.0))
     yield
     await app.state.http.aclose()
+    # Agora SDK를 정상 해제 (재시작 때 네이티브 abort 방지) — ws2 release_service()가 있으면
+    try:
+        from server.bridge import agora_bridge
+        release = getattr(agora_bridge, "release_service", None)
+        if release:
+            await asyncio.to_thread(release)
+            log.info("agora service released")
+    except ModuleNotFoundError:
+        pass
+    except Exception:
+        log.exception("agora service release failed")
 
 
 app = FastAPI(title="SIGHT SOS", lifespan=lifespan)
@@ -128,6 +139,14 @@ async def register_agent_a(body: AgentARegistration, x_glasses_token: str | None
         raise HTTPException(status_code=401, detail="bad token")
     await flow.register_agent_a(body.agent_id, body.channel, body.agent_uid)
     return {"ok": True}
+
+
+@app.post("/api/reset")
+async def reset_incident(x_glasses_token: str | None = Header(default=None)) -> dict:
+    """리허설용: 진행 중 인시던트를 닫고 새 SOS를 받을 수 있게 한다 (통화는 끊지 않음 — 로그에 남김)."""
+    if not settings.GLASSES_TOKEN or x_glasses_token != settings.GLASSES_TOKEN:
+        raise HTTPException(status_code=401, detail="bad token")
+    return await flow.reset_incident()
 
 
 @app.api_route("/voice/{path:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"])

@@ -257,13 +257,13 @@ async def on_photo(request_id: str, path: str, captured_at: int, source: str) ->
             return
         fix = current_gps() or inc.card.location
         inc.card = card.apply_observation(inc.card, obs, fix, _facilities())
+        fresh = next((item for item in inc.card.visual_history if item.request_id == request_id), None)
         if first_capture:
             inc.capture_status = "failed" if obs.summary == "판독 실패" else "analyzed"
         if evidence is not None:
-            evidence.status = "answered"
+            evidence.status = "answered" if fresh and fresh.readable and fresh.texts else "failed"
         _touch_card()
 
-        fresh = next((item for item in inc.card.visual_history if item.request_id == request_id), None)
         match = inc.card.official_registry_match
         incident_log("card", request_id=request_id, version=inc.card.session_version, purpose=purpose,
                      readable=fresh.readable if fresh else False, summary=fresh.summary if fresh else None,
@@ -809,6 +809,26 @@ async def register_agent_a(agent_id: str, channel: str, agent_uid: str) -> None:
     """whip 모드: 주최 레시피 서버가 띄운 에이전트 A를 등록한다."""
     state.agent_a_id, state.agent_a_channel, state.agent_a_uid = agent_id, channel, agent_uid
     incident_log("agent_a_registered", agent_id=agent_id, channel=channel)
+
+
+async def reset_incident() -> dict:
+    """리허설용 초기화 (POST /api/reset). 인시던트 순번(seq)은 유지 → 다음은 DEMO-00(n+1)."""
+    global _navigation
+    inc = state.incident
+    for t in list(_tasks):
+        t.cancel()
+    run = _navigation
+    if run:
+        if run.lookup:
+            run.lookup.cancel()
+        for t in list(run.speech):
+            t.cancel()
+    _navigation = None
+    if inc:
+        incident_log("reset", call_status=inc.call.status, nav=inc.nav.status)
+    state.incident = None
+    await hub.hud(["SIGHT SOS", "Standing by" if _en() else "대기 중", ""])
+    return {"ok": True, "closed": inc.incident_id if inc else None, "next_seq": state.seq + 1}
 
 
 def status_summary() -> dict:
