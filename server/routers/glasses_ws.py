@@ -14,9 +14,9 @@ import math
 import struct
 import time
 
-from fastapi import APIRouter, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Header, HTTPException, WebSocket, WebSocketDisconnect
 
-from server.bridge import manager
+from server.bridge import loadtest, manager
 from server.config import settings
 from server.core import flow, hub
 from server.core.state import state
@@ -131,6 +131,27 @@ def _token_ok(token: str | None) -> bool:
     if not settings.GLASSES_TOKEN:
         return True  # 다른 창구(diag·agent-a/register)와 같은 규칙: 토큰을 안 정한 개발 환경은 통과
     return bool(token) and hmac.compare_digest(token.encode(), settings.GLASSES_TOKEN.encode())
+
+
+@router.get("/api/bridge/stats")
+async def bridge_stats(x_glasses_token: str | None = Header(default=None)) -> dict:
+    """브리지 지표 (프레임 수·최대 간격·머문 시간)와 마지막 부하 시험 결과. 비밀값 없음."""
+    if not _token_ok(x_glasses_token):
+        raise HTTPException(status_code=401, detail="bad token")
+    sess = _current
+    return {**manager.stats(), "loadtest": loadtest.last,
+            "glasses_session": None if sess is None else {
+                "audio_bridge": sess.bridge is not None, "mic_frames": sess.mic_frames,
+                "mic_dropped": sess.mic_dropped, "agent_chunks": sess.agent_chunks}}
+
+
+@router.post("/api/bridge/loadtest")
+async def bridge_loadtest(seconds: float = 10.0, x_glasses_token: str | None = Header(default=None)) -> dict:
+    """B6: 이 서버 프로세스 안에서 시험 채널 브리지 2개(전화·안경 경로)를 seconds초 돌린다. 발신·에이전트 없음.
+    상대역은 `scripts/bridge_selftest.py --server <이 서버>`."""
+    if not _token_ok(x_glasses_token):
+        raise HTTPException(status_code=401, detail="bad token")
+    return await loadtest.start(seconds)
 
 
 @router.websocket("/ws/glasses")

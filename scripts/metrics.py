@@ -11,7 +11,9 @@
 - SOS → 발신 요청     sos → call_requested                           (착용자 동의 포함)
 - 발신 요청 → 연결    call_requested → call_status(status=in-progress)
 - 역질의 왕복         evidence_done.round_trip_ms                    (B가 물은 순간 → 새 관측을 B에게 전달)
-- 브리지 프레임 간격  phone_bridge_closed의 in_gap_max_ms / out_gap_max_ms (발화 중 최대)
+- 브리지 프레임 간격  phone_bridge_closed의 in_gap_max_ms / out_gap_max_ms (발화 중 최대, ws2 브리지)
+- 브리지 안 대기      phone_bridge_closed의 queue_wait_max_ms (Agora에서 받은 뒤 전화 쪽으로 꺼낼 때까지)
+- 전화 스트림         phone_stream_end의 first_out_s(스트림 시작 → B 첫 음성), frames_in/out, clears, secs (ws6 /ws/phone)
 """
 import argparse
 import json
@@ -62,6 +64,8 @@ def summarize(incident: str, run: list[dict]) -> dict:
                 for e in run if e["event"] == "evidence_done"]
     trips = [e["round_trip_ms"] for e in evidence if isinstance(e["round_trip_ms"], (int, float))]
     bridges = [e for e in run if e["event"] == "phone_bridge_closed"]
+    streams = [e for e in run if e["event"] == "phone_stream_end"]
+    stream = streams[-1] if streams else {}
     ends = [e for e in run if e["event"] == "call_status" and e.get("status") in
             ("completed", "busy", "no-answer", "failed", "canceled", "rejected")]
     return {
@@ -79,6 +83,12 @@ def summarize(incident: str, run: list[dict]) -> dict:
         "evidence_round_trip_ms": min(trips) if trips else None,
         "bridge_in_gap_max_ms": max((b.get("in_gap_max_ms") or 0 for b in bridges), default=None),
         "bridge_out_gap_max_ms": max((b.get("out_gap_max_ms") or 0 for b in bridges), default=None),
+        "bridge_queue_wait_max_ms": max((b.get("queue_wait_max_ms") or 0 for b in bridges), default=None),
+        "phone_first_audio_s": stream.get("first_out_s"),
+        "phone_frames_in": stream.get("frames_in"),
+        "phone_frames_out": stream.get("frames_out"),
+        "phone_clears": stream.get("clears"),
+        "phone_stream_secs": stream.get("secs"),
         "bridge_seconds_in": sum(b.get("seconds_in") or 0 for b in bridges) if bridges else None,
         "bridge_dropped_in": sum(b.get("dropped_in") or 0 for b in bridges) if bridges else None,
     }
@@ -116,7 +126,8 @@ def gap(ms) -> str:
 
 
 def table(rows: list[dict]) -> str:
-    head = ["인시던트", "시각", "SOS→첫 카드", "SOS→발신 요청", "요청→연결", "역질의 왕복", "브리지 간격(수신/송신)"]
+    head = ["인시던트", "시각", "SOS→첫 카드", "SOS→발신 요청", "요청→연결", "B 첫 음성", "역질의 왕복",
+            "브리지 간격(수신/송신)", "브리지 대기"]
     import time
     body = []
     for r in rows:
@@ -128,7 +139,9 @@ def table(rows: list[dict]) -> str:
         card = secs(r["sos_to_first_card_ms"]) + ("" if r["first_card_readable"] in (True, None) else " (판독 불가)")
         bridge = "—" if r["bridge_in_gap_max_ms"] is None else f"{gap(r['bridge_in_gap_max_ms'])} / {gap(r['bridge_out_gap_max_ms'])}"
         body.append([r["incident"], time.strftime("%H:%M:%S", time.localtime(r["sos_at"] / 1000)), card,
-                     secs(r["sos_to_call_requested_ms"]), secs(r["call_requested_to_connected_ms"]), ev, bridge])
+                     secs(r["sos_to_call_requested_ms"]), secs(r["call_requested_to_connected_ms"]),
+                     "—" if r["phone_first_audio_s"] is None else f"{r['phone_first_audio_s']:.1f}s", ev, bridge,
+                     gap(r["bridge_queue_wait_max_ms"])])
 
     def width(s: str) -> int:  # 한글은 두 칸
         return sum(2 if ord(c) > 0x1100 else 1 for c in s)

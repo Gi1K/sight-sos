@@ -247,3 +247,50 @@ def test_service_is_not_started_under_pytest_and_release_closes_connections(monk
     b._release()                       # 이미 닫힌 연결을 다시 닫지 않는다
     agora_bridge.release_service()     # 여러 번 불러도 된다
     assert order == ["disconnect", "conn.release", "svc.release"]
+
+
+def test_bridge_stats_and_loadtest_need_token(rig, monkeypatch):
+    client, _, _ = rig
+    assert client.get("/api/bridge/stats").status_code == 401
+    assert client.post("/api/bridge/loadtest").status_code == 401
+    body = client.get("/api/bridge/stats", headers={"X-Glasses-Token": TOKEN}).json()
+    assert body["glasses"] is None and body["phones"] == {} and body["glasses_session"] is None
+    from server.bridge import loadtest
+
+    async def fake_start(seconds):
+        return {"ok": True, "seconds": seconds}
+
+    monkeypatch.setattr(loadtest, "start", fake_start)
+    assert client.post("/api/bridge/loadtest?seconds=3", headers={"X-Glasses-Token": TOKEN}).json() == {"ok": True, "seconds": 3.0}
+
+
+async def test_loadtest_echoes_both_paths_without_sdk(monkeypatch):
+    """서버 안 부하 시험: 안경 경로는 그대로, 전화 경로는 μ-law 왕복 뒤 되돌린다 (SDK 대신 가짜 브리지)."""
+    from server.bridge import loadtest
+    made = []
+
+    class Fake(FakeBridge):
+        def __init__(self, channel, uid, token, listen_uid=None):
+            super().__init__()
+            self.channel, self.uid, self.listen_uid = channel, uid, listen_uid
+            made.append(self)
+
+        async def start(self): pass
+        async def close(self): pass
+        def stats(self): return {"channel": self.channel, "pushed": len(self.pushed)}
+
+    monkeypatch.setattr(loadtest, "AgoraAudioBridge", Fake)
+    monkeypatch.setattr(manager, "bridge_token", lambda channel, uid: "")
+    info = await loadtest.start(1.0)
+    assert info["ok"] and info["channels"]["phone"]["agent_uid"] == "2000" and info["channels"]["glasses"]["bridge_uid"] == "8001"
+    assert (await loadtest.start(1.0))["error"] == "already_running"
+    g, p = made
+    assert (g.uid, g.listen_uid, p.uid, p.listen_uid) == ("8001", "1000", "9001", "2000")
+    for _ in range(10):                      # 100ms
+        g.queue.put_nowait(b"\x05\x00" * 160)
+        p.queue.put_nowait(b"\x05\x00" * 160)
+    await asyncio.sleep(0.1)
+    assert len(g.pushed) == 3200
+    assert 3190 <= len(p.pushed) <= 3200     # 리샘플러 첫 프레임만 1샘플 짧다
+    await loadtest._task
+    assert loadtest.last["status"] == "done" and loadtest.last["phone"]["channel"].endswith("-p")

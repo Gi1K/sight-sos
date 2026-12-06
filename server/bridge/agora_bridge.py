@@ -93,7 +93,7 @@ class AgoraAudioBridge:
         self._conn = None
         self._obs = self._conn_obs = None
         self._loop: asyncio.AbstractEventLoop | None = None
-        self._queue: asyncio.Queue[bytes] = asyncio.Queue()
+        self._queue: asyncio.Queue[tuple[float, bytes]] = asyncio.Queue()  # (SDK 콜백 시각, PCM)
         self._up = bytearray()
         self._connected = threading.Event()
         self._fail_reason: str | None = None
@@ -106,6 +106,9 @@ class AgoraAudioBridge:
         self.dropped_in = 0
         self.in_gap_max_s = 0.0
         self.out_gap_max_s = 0.0
+        self.queue_wait_max_s = 0.0   # 콜백에서 받은 뒤 recv_pcm16으로 꺼낼 때까지 (브리지 안에서 머문 시간)
+        self._queue_wait_sum = 0.0
+        self._queue_wait_n = 0
         self._in_last = 0.0
         self._out_last = 0.0
         self.remote_uids: set[str] = set()
@@ -138,7 +141,7 @@ class AgoraAudioBridge:
                     if bridge.first_frame_info is None:
                         bridge.first_frame_info = {"uid_type": type(uid).__name__, "bytes": len(frame.buffer),
                                                    "rate": frame.samples_per_sec, "channels": frame.channels}
-                    bridge._loop.call_soon_threadsafe(bridge._enqueue, bytes(frame.buffer))
+                    bridge._loop.call_soon_threadsafe(bridge._enqueue, bytes(frame.buffer), now)
                 return 1
 
         class ConnObs(IRTCConnectionObserver):
@@ -190,19 +193,25 @@ class AgoraAudioBridge:
         log.info("bridge connected channel=%s uid=%s in %.2fs", self.channel, self.uid, time.monotonic() - self.started_at)
 
     # ── 수신 (채널 → 서버) ──
-    def _enqueue(self, pcm: bytes) -> None:
+    def _enqueue(self, pcm: bytes, ts: float | None = None) -> None:
         if self._closed:
             return
         while self._queue.qsize() >= MAX_QUEUE_FRAMES:  # 받는 쪽이 없으면 오래된 것부터 버린다
             self._queue.get_nowait()
             self.dropped_in += 1
-        self._queue.put_nowait(pcm)
+        self._queue.put_nowait((ts if ts is not None else time.monotonic(), pcm))
         self.frames_in += 1
         self.bytes_in += len(pcm)
 
     async def recv_pcm16(self) -> bytes:
         """listen_uid의 다음 음성 프레임 (SDK가 주는 10ms = 320바이트 단위)."""
-        return await self._queue.get()
+        ts, pcm = await self._queue.get()
+        wait = time.monotonic() - ts
+        self._queue_wait_sum += wait
+        self._queue_wait_n += 1
+        if wait > self.queue_wait_max_s:
+            self.queue_wait_max_s = wait
+        return pcm
 
     def clear_inbound(self) -> None:
         """말 끊기: 아직 보내지 않은 에이전트 음성을 버린다."""
@@ -237,6 +246,8 @@ class AgoraAudioBridge:
                 "frames_in": self.frames_in, "seconds_in": round(self.bytes_in / 32000, 2),
                 "frames_out": self.frames_out, "seconds_out": round(self.frames_out * 0.02, 2),
                 "in_gap_max_ms": round(self.in_gap_max_s * 1000), "out_gap_max_ms": round(self.out_gap_max_s * 1000),
+                "queue_wait_max_ms": round(self.queue_wait_max_s * 1000),
+                "queue_wait_avg_ms": round(self._queue_wait_sum / self._queue_wait_n * 1000, 1) if self._queue_wait_n else None,
                 "dropped_in": self.dropped_in, "queued": self._queue.qsize(),
                 "remote_uids": sorted(self.remote_uids), "first_frame": self.first_frame_info}
 
