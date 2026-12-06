@@ -24,6 +24,9 @@ def _cfg(monkeypatch, tmp_path):
     monkeypatch.setattr(settings, "PUBLIC_BASE_URL", "https://example.ngrok-free.dev")
     monkeypatch.setattr(settings, "DEMO_LANG", "ko")
     monkeypatch.setattr(settings, "OPENAI_API_KEY", "sk-test")
+    # .env 스위치와 무관하게: 기본은 꺼 두고, 켜서 보는 테스트가 직접 켠다
+    monkeypatch.setattr(settings, "AUTO_CALL", False, raising=False)
+    monkeypatch.setattr(settings, "DISPATCH_RELAY", False, raising=False)
     monkeypatch.setattr(flow, "LOG_DIR", tmp_path)
 
 
