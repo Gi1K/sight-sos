@@ -50,6 +50,8 @@
 | `PHONE_MODE` | `agora_bridge` \| `browser` (PSTN 없이 브라우저가 uid 9001로 B와 대화. 발표에서 "PSTN 미완성" 명시) |
 | `NAV_MODE` | `tmap` \| `static` |
 | `EVIDENCE_ENABLED` | `1`(기본, 역질의 = 핵심 기능) \| `0`(예비: 최신 카드 읽기만) |
+| `AUTO_CALL`, `AUTO_CALL_DELAY_S` | `1`이면 SOS 뒤 카운트다운(초) 후 허용 번호로 자동 테스트 신고, '취소'로 중단 (기본 `0`, `10`) |
+| `NAV_VOICE` | `1`(기본) 길안내 음성 안내 \| `0` 길안내 음성만 끔 (HUD는 그대로) |
 | `DEMO_LANG` | `ko` \| `en` |
 | `DEBUG_TONE` | `1`이면 안경 `hello` 직후 1초 440Hz 톤 |
 
