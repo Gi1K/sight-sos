@@ -212,6 +212,8 @@ class Incident(BaseModel):
 
 ### 4.4 전화 (`server/routers/phone.py`, WS6)
 - `POST /phone/voiceml` (form, **`X-Signature` 검증**) → `application/xml`. §6의 `<Connect><Stream>`. `?mode=say`면 고지문 `<Say>` + `<Hangup/>` (스모크용).
+- `POST /phone/smoke?mode=say|echo|bridge` (헤더 `X-Tool-Secret`) — 스모크 발신. 수신은 `CALL_ALLOWLIST` 첫 번호 고정
+- 발신은 `Record:false` (통화 녹음 끔, 12/6 lead 결정)
 - `POST /phone/status` (form·JSON 모두, 서명 있으면 검증) → `core.flow.on_call_status(call_id, status, hangup_cause)`.
 - **서명 검증 (오늘 Node 데모에서 실제 통과한 방식):** `base64(HMAC-SHA256(KAT_WEBHOOK_SECRET, 요청URL + 정렬된 키마다 (키+값) 이어붙인 문자열))` == `X-Signature`. 요청 URL은 쿼리스트링 포함 정확히 일치해야 한다. 중복 키가 있으면 거부.
 
