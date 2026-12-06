@@ -223,9 +223,9 @@ async def test_auto_call_countdown_fires_once_and_can_be_cancelled(env, monkeypa
     inc = await flow.start_sos("누가 따라와요", "voice")
     await _settle()
     assert inc.pending_question == "call_consent"
-    assert "2초 뒤 테스트 신고 전화를 걸게요" in env.said[0]
+    assert not any("신고 전화를 걸게요" in t for t in env.said)  # 음성으로 끊지 않음
     assert flow.status_summary()["auto_call"]["state"] == "counting"
-    assert ["자동 신고 2초", "취소: '취소'라고 말하기", ""] in env.huds
+    assert ["신고 전화 2초 · 취소", "", ""] in env.huds
     await asyncio.sleep(2.3)
     assert calls == [inc.incident_id] and flow._auto_status()["state"] == "fired"
     await flow.request_call(True)  # 음성 동의가 겹쳐도 다시 걸지 않음
@@ -241,6 +241,17 @@ async def test_auto_call_countdown_fires_once_and_can_be_cancelled(env, monkeypa
     await asyncio.sleep(2.3)
     assert calls == [inc.incident_id]  # 취소 뒤 발신 없음
     assert (await flow.cancel_auto_call())["ok"] is False
+
+
+async def test_status_hud_keeps_nav_lines(env, monkeypatch):
+    from server.core.models import Facility
+    inc = await flow.start_sos(None, "key")
+    inc.nav.target = Facility(id="f_00000000", name="세븐일레븐 대치으뜸점", road_address="x", lat=37.5, lng=127.0,
+                              source="t")
+    inc.nav.status = "active"
+    monkeypatch.setattr(hub, "last_hud", {"lines": ["→ 세븐일레븐", "56m 직진", "남은 408m"], "level": "nav"})
+    await flow._status_hud(inc, "신고 전화 3초 · 취소")
+    assert env.huds[-1] == ["→ 세븐일레븐", "56m 직진", "신고 전화 3초 · 취소"]
 
 
 async def test_auto_call_wearer_says_now_or_no(env, monkeypatch):

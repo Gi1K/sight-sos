@@ -357,16 +357,24 @@ def _auto_active(inc: Incident | None) -> bool:
     return bool(inc and _auto["incident"] == inc.incident_id and _auto["state"] == "counting")
 
 
+async def _status_hud(inc: Incident, text: str, level: str = "warn") -> None:
+    """길안내 중이면 1·2줄(목적지·다음 안내)은 그대로 두고 3번째 줄만 바꾼다 (사람 요청 14:0x)."""
+    last = hub.last_hud
+    if inc.nav.target is not None and inc.nav.status != "confirmed" and last and last.get("lines"):
+        lines = list(last["lines"])[:2]
+        await hub.hud(lines + [text], "nav" if inc.nav.status == "active" else level)
+    else:
+        await hub.hud([text, "", ""], level)
+
+
 async def _auto_call_countdown(inc: Incident) -> None:
+    # 음성 안내는 하지 않는다 — A의 대피 안내(startSOS say)를 끊지 않게. HUD 3번째 줄만.
     n = settings.AUTO_CALL_DELAY_S
     en = _en()
-    await announce(f"I'll place the test report call in {n} seconds. Say cancel if you don't want it." if en
-                   else f"{n}초 뒤 테스트 신고 전화를 걸게요. 원하지 않으면 취소라고 말해 주세요.", priority="INTERRUPT")
     for left in range(n, 0, -1):
         if not _auto_active(inc) or state.incident is not inc:
             return
-        await hub.hud([f"Auto call in {left}s" if en else f"자동 신고 {left}초",
-                       "Say 'cancel'" if en else "취소: '취소'라고 말하기", ""], "warn")
+        await _status_hud(inc, f"Calling in {left}s · cancel" if en else f"신고 전화 {left}초 · 취소")
         await asyncio.sleep(max(0.0, (_auto["deadline"] - (left - 1) * 1000 - now_ms()) / 1000))
     if not _auto_active(inc) or state.incident is not inc:
         return
@@ -388,7 +396,7 @@ async def cancel_auto_call() -> dict:
     if inc.pending_question == "call_consent":
         inc.pending_question = None
     incident_log("auto_call_cancelled")
-    await hub.hud(["Auto call cancelled" if en else "자동 신고 취소됨", "", ""], "info")
+    await _status_hud(inc, "Auto call cancelled" if en else "자동 신고 취소됨", "info")
     return {"ok": True, "say": "I cancelled the automatic call. Tell me if you want to call." if en
             else "자동 신고를 취소했어요. 필요하면 전화 걸어 달라고 말해 주세요."}
 
@@ -428,7 +436,7 @@ async def request_call(consent: bool) -> CallState:
         inc.call.updated_at = now_ms()
         _touch_card()
         incident_log("call_requested", mode=inc.call.mode)
-        await hub.hud(["Calling test line" if _en() else "테스트 신고 발신", "", ""], "warn")
+        await _status_hud(inc, "Calling test line" if _en() else "테스트 신고 발신")
         _spawn(_place_call(inc), "place_call")
         await _offer_navigation(inc)
     return inc.call
@@ -514,16 +522,16 @@ async def on_call_status(call_id: str, status: str, hangup_cause: str | None = N
         if inc.pending_question == "call_consent":  # 다른 경로(스모크 등)로 이미 걸렸으면 동의 질문은 끝난 것
             inc.pending_question = None
     if status == "ringing":
-        await hub.hud(["Test call ringing" if en else "신고 전화 연결 중", "", ""], "warn")
+        await _status_hud(inc, "Test call ringing" if en else "신고 전화 연결 중")
     elif status == "in-progress":
-        await hub.hud(["Test call connected" if en else "신고 전화 연결됨", "", ""], "info")
+        await _status_hud(inc, "Test call connected" if en else "신고 전화 연결됨", "info")
         await announce("The call is connected. I'm passing on your situation." if en
                        else "전화가 연결됐어요. 상황을 전하고 있어요.")
     elif status in _CALL_FAILED:
-        await hub.hud(["Call failed" if en else "전화 연결 실패", "", ""], "warn")
+        await _status_hud(inc, "Call failed" if en else "전화 연결 실패")
         await announce(_call_summary(inc, status) or ("The call couldn't be connected." if en else "전화 연결에 실패했어요."))
     elif status == "completed":
-        await hub.hud(["Call ended" if en else "신고 전화 종료", "", ""], "info")
+        await _status_hud(inc, "Call ended" if en else "신고 전화 종료", "info")
         await announce(_call_summary(inc, status) or ("The test call has ended." if en else "신고 전화가 끝났어요."))
         # B history는 ws6 /ws/phone이 종료 때 인시던트 로그에 남기고 leave한다 (중복 저장 안 함)
 
@@ -724,7 +732,7 @@ def _building(road_address: str) -> str:
     return road_address.split(",")[0].strip()
 
 
-async def start_navigation(place_id: str | None) -> NavUpdate | None:
+async def start_navigation(place_id: str | None, announce_intro: bool = True) -> NavUpdate | None:
     global _navigation
     from server.services.facilities import load_facilities, nearest
 
@@ -775,7 +783,7 @@ async def start_navigation(place_id: str | None) -> NavUpdate | None:
         intro = f"새 목적지는 {target.name}이에요." if switching else f"목적지는 {target.name}이에요."
         if usable_fix:
             intro += f" 직선거리로 약 {round(update.remaining_m)}미터예요."
-    await _publish_navigation(run, fix, update, loading=loading, intro=intro)
+    await _publish_navigation(run, fix, update, loading=loading, intro=intro if announce_intro else "")
     return update
 
 
