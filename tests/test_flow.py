@@ -167,3 +167,16 @@ async def test_evidence_capture_failure_tells_b(env):
                                    "error": "camera busy"})
     assert ev.status == "failed"
     assert env.told[-1] == "사진으로는 확인이 안 돼요."
+
+
+async def test_voice_statement_after_key_sos_updates_card(env):
+    inc = await flow.start_sos(None, "key")
+    v = inc.card.session_version
+    assert inc.card.user_statement is None
+    again = await flow.start_sos("누가 계속 따라와요", "voice")
+    assert again is inc
+    assert inc.card.user_statement == "누가 계속 따라와요" and inc.card.statement_timestamp
+    assert inc.card.session_version == v + 1
+    await flow.start_sos("누가 계속 따라와요", "voice")  # 같은 진술은 버전을 올리지 않음
+    assert inc.card.session_version == v + 1
+    assert len(env.sent) == 1  # capture는 한 번만

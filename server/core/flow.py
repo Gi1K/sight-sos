@@ -190,8 +190,15 @@ async def _capture_timeout(inc: Incident) -> None:
 
 async def start_sos(statement: str | None, trigger: str) -> Incident:
     async with state.lock:
-        if state.incident:  # 진행 중이면 그대로 (중복 생성 금지)
-            return state.incident
+        if state.incident:  # 진행 중이면 그대로 (중복 생성 금지) — 단, 새 진술은 카드에 반영
+            inc = state.incident
+            stmt = _sanitize(statement)
+            if stmt and stmt != inc.card.user_statement:
+                inc.card.user_statement = stmt
+                inc.card.statement_timestamp = now_ms()
+                _touch_card()
+                incident_log("card", version=inc.card.session_version, user_statement=stmt, trigger=trigger)
+            return inc
         state.seq += 1
         ts = now_ms()
         iid = f"DEMO-{state.seq:03d}"
