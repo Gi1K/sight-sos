@@ -2,7 +2,7 @@
 
 > 원칙: **시장 이야기는 짧게, 라이브는 길게.** 심사위원은 Agora·Rokid 사람들이다. 우리가 이기는 장면은 슬라이드가 아니라 "심사위원 손에 든 폰으로 AI와 통화하는 순간"이다.
 > 숫자는 모두 원문에서 직접 확인함 (12/6, 아래 §6 출처표).
-> **슬라이드 6장 완성:** https://claude.ai/artifact/CyQ6S92sHUxDYJPiVZrC9B (본인 전용 링크, 각 장의 발표자 노트에 대본·주의 사항). 2번 장은 클릭 한 번에 "위험상황 자동촬영·신고" 줄과 결론 문장이 나타난다. PDF·PowerPoint로 내려받을 수 있다.
+> **슬라이드 7장 (14:15 Agora 구조 장 추가):** https://claude.ai/artifact/CyQ6S92sHUxDYJPiVZrC9B (본인 전용 링크, 각 장의 발표자 노트에 대본·주의 사항). 2번 장은 클릭 한 번에 "위험상황 자동촬영·신고" 줄과 결론 문장이 나타난다. PDF·PowerPoint로 내려받을 수 있다.
 > **14:05 갱신 (lead 노트·커밋 기준):** 제품 흐름이 바뀌었다 — '도와줘' 한마디에 **대피 안내가 먼저** 시작되고(가장 가까운 안심지킴이집 길안내), 신고 전화는 A가 "제가 따로 걸게요"라고 알린 뒤 **카운트다운 후 자동 발신**(“취소”로 멈춤, `AUTO_CALL`). §2·§3·§8과 슬라이드 4번(단계)·5번(실측 한 줄)을 여기에 맞췄다. 오늘 잰 숫자는 §6-2.
 
 ## 1. 한 줄 메시지 (끝까지 이것만 남긴다)
@@ -17,8 +17,9 @@
 | 0:20–0:50 | **반전 인사이트** | 89.5% → 5.3%p 그래프 | 사람들이 AI 안경에서 가장 걱정하는 건 몰래 찍히는 것(89.5%)이다. 그런데 **위험상황 자동촬영·신고**만은 다르다 — 내가 쓰겠다 68.7%, 남이 써도 된다 63.3%. 일반 촬영은 그 차이가 29.4%p인데, 이 기능은 5.3%p로 **조사한 7개 기능 중 가장 작다**. |
 | 0:50–1:10 | **문제** | 42.1% / 97.5% | 밤길이 불안한 여성 42.1%(남성 14.5%). 그리고 97.5%는 이미 긴급번호를 안다. **번호를 몰라서가 아니라, 무서운 순간에 폰을 꺼내 위치와 상황을 설명하기 어려워서다.** |
 | 1:10–2:30 | **라이브 (와우)** | 분할: 안경 HUD 미러 / `/demo` 카드·통화·지도 | 아래 §3 — 대피 안내 먼저 → 전화는 AI가 따로 → 심사위원의 질문 → 역질의 |
-| 2:30–2:50 | **어떻게** | 구조 한 장 | Rokid는 눈, Agora는 두 대화, ClawOps는 전화망, 공공데이터·TMAP은 한국에서 되는 도보 안내 |
-| 2:50–3:00 | **마무리** | 한 줄 메시지 + 고지 | One AI walks with you. The other speaks for you. (모의 신고·공식 긴급기관 미연계) |
+| 2:30–2:40 | **어떻게** | 구조 한 장 | Rokid는 눈, Agora는 두 대화, ClawOps는 전화망, 공공데이터·TMAP은 한국에서 되는 도보 안내 (짧게) |
+| 2:40–2:52 | **Agora 두 에이전트** | 6번 장: 채널 두 개 + 상황 카드 | Agora 대화 두 개가 채널·프롬프트·도구가 따로라 서로 듣지 않고, 상황 카드에서만 만난다. A는 Rokid WHIP으로 바로, B는 우리 브리지(Agora 서버 SDK)로 전화망과 연결. 시간이 모자라면 건너뛰고 Q&A 때 띄운다 |
+| 2:52–3:00 | **마무리** | 한 줄 메시지 + 고지 | One AI walks with you. The other speaks for you. (모의 신고·공식 긴급기관 미연계) |
 
 2분이면 0:00–0:20 질문 슬라이드를 빼고 인사이트로 바로 시작한다. 라이브는 줄이지 않는다.
 
@@ -88,7 +89,8 @@
 3. **42.1%** of women feel unsafe walking alone at night. **97.5%** already know the emergency number. — *Knowing the number isn't the problem. Reaching it, and explaining where you are, is.*
 4. (라이브) **LIVE** — 분할 화면, 좌상단에 "Mock report · not connected to 112". 단계: Help me → **Escape first** (safe house, route on the HUD) → Phone rings (B calls in the background · “cancel” stops it) → You ask → Look again.
 5. **Rokid sees. Agora speaks — twice. ClawOps connects. Public data guides.** — 두 대화 + 공유 상황 카드 + 역질의 그림 한 장 + 실측 한 줄 "Measured 12/6 on a real phone call (test photo): … 3.8 s, wearer’s reply not included."
-6. **One AI walks with you. The other speaks for you.** — Prototype · mock report · not connected to official emergency services.
+6. **Two Agora conversations, kept apart on purpose. They never hear each other. They meet in one shared card.** — 사람(착용자·수신자) → 연결(Rokid WHIP · ClawOps 통화 ⇄ 우리 브리지) → Agora Conversational AI(A·B, 각각 hear → gpt-4.1 → speak, 목소리 marin·cedar) → 상황 카드(tools ▸ / ◂ speak)
+7. **One AI walks with you. The other speaks for you.** — Prototype · mock report · not connected to official emergency services.
 
 ## 8. 리허설 체크 (16:00–16:25)
 - 심사위원에게 폰 건네는 동선, 스피커 음량, 무대 와이파이에서 통화 1회.
