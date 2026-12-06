@@ -25,6 +25,8 @@
 - `turn`이 없거나 null, 경고, 60m 초과이면 도형을 숨긴다. GPS 오차·이탈·재조회 판정은 WS5가 담당한다. [실제 Ink 미니맵과 우회전 23m](../../glasses/tests/hud-shots/junction.png) · [좌·우·직진·유턴 / 완만한 좌·우·횡단보도·도착](../../glasses/tests/hud-shots/junction-signs.png)
 - **검증**은 `npm --prefix glasses run check` 172개·타입·포맷 통과, `aix check glasses/examples/agent` 오류 0개, 기존 마이크 정적 분석 경고 1개. 격리 `aix preview`에서 실제 지도 타일과 여덟 도형을 확인했고, 15m 연속 캡처에서 화살표 녹색값 255→61→255, 거리 255 유지를 확인했다. 448×170에서도 거리·안내 세 줄·하단 조작이 읽혔다. 야외 렌즈 시인성은 Studio 동기화 후 착용자가 확인한다.
 
+- **WS5 서버 연동**은 커밋 `08c1d5a`의 GPS 회귀 시험을 격리 실행하고 실제 허브 HUD 12프레임을 안경의 `presentHud`에 전달해 모두 통과했다. 우회전·좌회전·도착 0m, GPS 오차에 따른 화살표 해제를 확인했다. 현장 사용은 이 서버 커밋 적용과 Studio 동기화가 필요하다.
+
 ## 이전 동결본 · 14:00
 
 **14:00 동결본은 `glasses/sight-sos-17ceaa9.aix`다.** 13:53에 커밋 `17ceaa9`의 소스로 패키징해 lead에게 전달했다. 같은 계정의 Studio에 이 파일을 올린 뒤 Hi Rokid에서 동기화한다. 앱 ID, 이름 `SIGHT SOS`, 한국어 설명, provider `sight-sos`를 확인했다. 안경용 데모 토큰이 포함된 팀 비공개 빌드다.
