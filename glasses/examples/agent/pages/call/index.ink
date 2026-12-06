@@ -36,7 +36,7 @@
       ...presentCall({}, false, {}, 'sight-sos'),
       copy,
       hud: { main: '', l2: '', l3: '', level: 'info' },
-      link: 'connecting', incidentId: '', captureLabel: '', sosCameraOpen: false, audioMode: configuration.glassesToken ? 'checking' : 'whip',
+      link: 'connecting', incidentId: '', captureLabel: '', captureWaiting: false, sosCameraOpen: false, audioMode: configuration.glassesToken ? 'checking' : 'whip',
       hudKind: '', callLine: '', evidenceHint: '', bridgeMic: 'off', bridgePlaybackIssue: false,
       photoFirstTrial: configuration.photoFirstTrial === true,
       inkCamera: configuration.cameraCapture === 'ink-camera' && !configuration.photoFirstTrial,
@@ -140,10 +140,20 @@
         sessionId: this.photoSessionId, image: encodePhoto(bytes), signal: this.captionController.signal,
       }).catch(() => {}); // The card upload already succeeded. RTM only adds context to A.
     },
+    resumePendingCapture() {
+      if (!this.data.captureWaiting || this.pageHidden || this.unloaded || this.data.closing) return;
+      this.nextControlAt = Date.now() + 450;
+      this.sightsos?.resumeCapture();
+    },
     onKeyUp(event) {
       if (this.unloaded || this.pageHidden) return;
       if (this.data.closing) {
         if (event.code !== 'Backspace' || this.closeThroughWindow) event.preventDefault();
+        return;
+      }
+      if (event.code === 'Enter' && (this.data.captureWaiting || this.data.sosCameraOpen)) {
+        event.preventDefault();
+        this.resumePendingCapture();
         return;
       }
       if (event.code === 'Backspace') {
@@ -305,7 +315,6 @@
       this.pageHidden = true;
       this.sightsos?.setVisible?.(false);
       this.templeDownAt = null;
-      this.sightsos?.cancelCapture();
       if (this.data.inkCamera && (this.data.cameraOpen || this.photoController)) this.cancelPhoto();
     },
     onUnload() {
@@ -364,7 +373,7 @@
       if (!this.unloaded && this.data.photoBusy) this.setData({ photoBusy: false, photoStatus: '' });
     },
     async takePhoto(beforeCall = false) {
-      if (this.unloaded || this.pageHidden || this.data.closing || this.photoController || this.data.sosCameraOpen) return;
+      if (this.unloaded || this.pageHidden || this.data.closing || this.photoController || this.data.sosCameraOpen || this.data.captureWaiting) return;
       if (beforeCall ? (!this.data.photoFirstTrial || this.data.active) : (!this.data.canControl || !this.photoSessionId)) return;
       let sessionId = this.photoSessionId;
       const useInk = this.data.inkCamera && !beforeCall;
@@ -688,7 +697,12 @@
     </view>
 
     <view class="body">
-      <view ink:if="{{cameraOpen || sosCameraOpen}}" class="viewfinder">
+      <view ink:if="{{captureWaiting}}" class="block hud-warn">
+        <text class="eyebrow">촬영 대기</text>
+        <text class="main">화면을 열어 주세요</text>
+        <text class="secondary">SIGHT SOS로 돌아오면 촬영해요</text>
+      </view>
+      <view ink:elif="{{cameraOpen || sosCameraOpen}}" class="viewfinder">
         <text class="main">{{captureLabel || '사진 촬영'}}</text>
         <camera class="camera-preview"></camera>
       </view>
@@ -722,7 +736,8 @@
 
     <text ink:if="{{photoStatus && !cameraOpen}}" class="notice">{{photoStatus}}</text>
     <view class="footer">
-      <text ink:if="{{cameraOpen || sosCameraOpen}}" class="detail">카메라 사용 중</text>
+      <view ink:if="{{captureWaiting}}" class="action selected" catchtap="resumePendingCapture"><text class="cursor">&gt;</text><text class="action-label">촬영 계속</text></view>
+      <text ink:elif="{{cameraOpen || sosCameraOpen}}" class="detail">카메라 사용 중</text>
       <view ink:elif="{{audioMode === 'bridge'}}" class="controls">
         <view class="action selected" catchtap="toggleBridgeMic"><text class="cursor">&gt;</text><text class="action-label">{{bridgeMic === 'on' ? '마이크 끄기' : bridgeMic === 'starting' ? '켜는 중' : '마이크 켜기'}}</text></view>
         <text ink:if="{{bridgeMic === 'error'}}" class="notice">마이크를 확인해 주세요</text>

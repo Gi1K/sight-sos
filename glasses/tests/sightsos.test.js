@@ -322,7 +322,7 @@ test('evidence takes one fresh photo, keeps the newer server HUD and shares the 
   assert.equal(images.length, 1);
 });
 
-test('hiding or unloading cancels a slow shutter without uploading its late result', async () => {
+test('explicit cancellation or unloading discards a slow shutter result', async () => {
   const page = {
     data: {},
     setData(patch) {

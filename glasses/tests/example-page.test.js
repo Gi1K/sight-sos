@@ -675,3 +675,20 @@ test('temple SOS fires once on a long release, never for an isolated release, sh
   page.onKeyUp(key);
   assert.deepEqual(sent, ['key']);
 });
+
+test('call page forwards foreground changes and routes confirmation to a waiting shutter', () => {
+  const dependencies = { ...presentation, getCallCopy, configuration: {} };
+  const page = new Function(...Object.keys(dependencies), source)(...Object.values(dependencies));
+  const actions = [];
+  page.sightsos = {
+    setVisible: (value) => actions.push(value),
+    resumeCapture: () => actions.push('resume'),
+    cancelCapture: () => assert.fail('hiding must not cancel an automatic request'),
+  };
+  page.onHide();
+  page.onShow();
+  page.data.captureWaiting = true;
+  page.connect = () => assert.fail('confirmation must not start a voice session');
+  page.onKeyUp({ code: 'Enter', preventDefault() {} });
+  assert.deepEqual(actions, [false, true, 'resume']);
+});
