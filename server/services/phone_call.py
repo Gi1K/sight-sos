@@ -213,12 +213,26 @@ async def note_status(rec: CallRecord, status: str) -> None:
         await finish(rec)
 
 
-def summary_for_wearer(status: str, duration_s: int | None, hangup_cause: str | None) -> str | None:
-    """통화가 끝났을 때 A가 착용자에게 전할 한 문장 (상호작용 ③). 사실만."""
+def summary_for_wearer(status: str, duration_s: int | None = None, told: bool | None = None) -> str | None:
+    """통화가 끝났을 때 A가 착용자에게 전할 한 문장 (상호작용 ③). 사실만 — 출동·접수를 말하지 않는다.
+
+    told: B가 고지문 말고 실제로 상황을 전했는가 (대화 이력에 B 발화가 2개 이상). 모르면 None.
+    """
     en = lang() == "en"
+    secs = f"{round(duration_s / 5) * 5 or 5}" if duration_s else None
     if status == "completed":
-        if duration_s:
-            return (f"The drill call has ended. It lasted about {duration_s} seconds." if en
-                    else f"모의 신고 전화가 끝났어요. {duration_s}초쯤 통화했어요.")
-        return "The drill call has ended." if en else "모의 신고 전화가 끝났어요."
-    return None  # 실패류 안내는 core.flow.on_call_status가 한다
+        if told is False:
+            return ("The drill call connected but ended before I could pass on your situation." if en
+                    else "모의 신고 전화가 연결됐지만, 상황을 전하기 전에 끊겼어요.")
+        head = (f"The drill call has ended after about {secs} seconds." if en else f"모의 신고 전화가 끝났어요. {secs}초쯤 통화했어요.") \
+            if secs else ("The drill call has ended." if en else "모의 신고 전화가 끝났어요.")
+        if told:
+            head += " I passed on your location and what you told me." if en else " 위치와 본인이 말한 상황을 전했어요."
+        return head
+    if status == "no-answer":
+        return "Nobody answered the drill call." if en else "상대가 모의 신고 전화를 받지 않았어요."
+    if status == "busy":
+        return "The line was busy." if en else "상대가 통화 중이라 연결되지 않았어요."
+    if status in ("failed", "canceled", "rejected"):
+        return "The drill call couldn't be connected." if en else "모의 신고 전화가 연결되지 않았어요."
+    return None

@@ -36,7 +36,7 @@ MAX_CALL_S = 120.0
 MAX_STREAMS = 2
 MAX_PAYLOAD_B64 = 512
 BARGE_IN_FRAMES = 12        # 240ms 연속 유성
-BARGE_IN_WINDOW_S = 0.45    # 최근 이 시간 안에 우리 음성을 보냈을 때만 끊는다
+BARGE_IN_WINDOW_S = 0.45    # 우리 음성이 재생 중이거나 끝난 지 이 시간 안일 때만 끊는다
 OPENING_DELAY_S = 1.5       # 브리지 접속 뒤 고지문 speak까지
 OPENING_RETRIES = 3
 OPENING_GUARD_S = 7.0       # 고지문이 나가는 동안은 말 끊기를 하지 않는다
@@ -272,7 +272,7 @@ async def _run_bridge(ws: WebSocket, rec: phone_call.CallRecord) -> None:
     manager = importlib.import_module("server.bridge.manager")
     agents = importlib.import_module("server.services.agora_agents")
     t0 = time.monotonic()
-    s = {"in": 0, "out": 0, "clears": 0, "opened": False, "guard_until": float("inf"), "last_voice_out": 0.0,
+    s = {"in": 0, "out": 0, "clears": 0, "opened": False, "guard_until": float("inf"), "play_until": 0.0, "backlog_max": 0.0,
          "first_out_s": None}
     out = bytearray()             # 아직 보내지 않은 μ-law
     flags = {"priming": True}
@@ -308,8 +308,11 @@ async def _run_bridge(ws: WebSocket, rec: phone_call.CallRecord) -> None:
                 s["out"] += 1
                 if s["first_out_s"] is None:
                     s["first_out_s"] = round(time.monotonic() - t0, 2)
-                if codecs.is_voiced_ulaw(frame, 0.02):
-                    s["last_voice_out"] = time.monotonic()
+                # 통신사는 받은 media를 줄 세워 20ms씩 재생한다. Agora는 TTS 음성을 실시간보다 빨리(수 초 분량을 한꺼번에)
+                # 주므로 "방금 보냈는가"가 아니라 "아직 재생 중인가"를 재생 시계로 추정한다 (12/6 가짜 전화 실측).
+                sent = time.monotonic()
+                s["play_until"] = max(sent, s["play_until"]) + 0.02
+                s["backlog_max"] = max(s["backlog_max"], s["play_until"] - sent)
 
     async def opening() -> None:
         """모든 통화의 첫 문장은 모의 신고 고지. 끝내 못 하면 통화를 끊는다."""
@@ -345,19 +348,20 @@ async def _run_bridge(ws: WebSocket, rec: phone_call.CallRecord) -> None:
             voiced = voiced + 1 if codecs.is_voiced_ulaw(ulaw) else 0
             now = time.monotonic()
             if (voiced == BARGE_IN_FRAMES and now >= s["guard_until"]
-                    and now - s["last_voice_out"] < BARGE_IN_WINDOW_S):
+                    and now < s["play_until"] + BARGE_IN_WINDOW_S):
                 await ws.send_text(json.dumps({"event": "clear"}))
                 bridge.clear_inbound()
                 out.clear()
                 flags["priming"] = True
-                s["last_voice_out"] = 0.0
+                s["play_until"] = 0.0
                 s["clears"] += 1
     finally:
         for t in tasks:
             t.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
         stats = {"call_id": rec.call_id, "frames_in": s["in"], "frames_out": s["out"], "clears": s["clears"],
-                 "first_out_s": s["first_out_s"], "opened": s["opened"], "secs": round(time.monotonic() - t0, 1)}
+                 "first_out_s": s["first_out_s"], "opened": s["opened"],
+                 "backlog_max_s": round(s["backlog_max"], 2), "secs": round(time.monotonic() - t0, 1)}
         log.info("phone stream end %s", stats)
         try:
             flow.incident_log("phone_stream_end", **stats)

@@ -436,3 +436,34 @@ def test_fake_mode_never_dials_but_bridges(client, env):
         ws.send_text(json.dumps({"event": "stop"}))
         assert wait_for(lambda: state.incident.call.status == "completed")
     assert env.agents.left == ["agent-b-1"] and env.created == []
+
+
+def test_barge_in_while_carrier_still_playing_burst(client, env):
+    """Agora는 TTS를 실시간보다 빨리 준다: 보낸 지 450ms가 지났어도 통신사가 아직 재생 중이면 끊는다."""
+    env.manager.agent_frames = 300                       # 3초 분량이 한꺼번에 온다
+    call_id, token = placed(client)
+    with client.websocket_connect("/ws/phone") as ws:
+        ws.send_text(start_event(call_id, token))
+        for _ in range(150):
+            assert json.loads(ws.receive_text())["event"] == "media"
+        assert wait_for(lambda: env.agents.spoken)
+        time.sleep(0.7)                                  # 마지막 송신 뒤 450ms 초과, 재생은 2초 넘게 남음
+        for _ in range(12):
+            ws.send_text(json.dumps({"event": "media", "media": {"track": "inbound", "payload": LOUD}}))
+        assert json.loads(ws.receive_text()) == {"event": "clear"}
+        time.sleep(0.6)                                  # clear 뒤에는 재생할 게 없다 → 다시 끊지 않는다
+        for _ in range(12):
+            ws.send_text(json.dumps({"event": "media", "media": {"track": "inbound", "payload": LOUD}}))
+        ws.send_text(json.dumps({"event": "stop"}))
+    assert env.manager.bridge.cleared == 1
+
+
+def test_summary_for_wearer_is_factual(env):
+    s = phone_call.summary_for_wearer
+    assert s("completed", 54, True) == "모의 신고 전화가 끝났어요. 55초쯤 통화했어요. 위치와 본인이 말한 상황을 전했어요."
+    assert s("completed", 3, False) == "모의 신고 전화가 연결됐지만, 상황을 전하기 전에 끊겼어요."
+    assert s("completed") == "모의 신고 전화가 끝났어요."
+    assert s("no-answer") == "상대가 모의 신고 전화를 받지 않았어요."
+    assert s("ringing") is None
+    for text in (s("completed", 54, True), s("failed"), s("busy")):
+        assert "출동" not in text and "접수" not in text
