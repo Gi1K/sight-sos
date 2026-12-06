@@ -1,5 +1,32 @@
 # WS1 · 안경 설치와 현장 확인
 
+## 야외 갈림길 HUD · 최신 Studio 동결본
+
+**업로드 파일은 `glasses/sight-sos-4fa403a.aix`다.** 커밋 `4fa403a`에서 빌드한 481,491바이트 패키지다. SHA-256은 `a808a34a5b99ae25182252e64b3e1cd1dc4b03397f39c28ba60aac547edbe32a`. 앱 이름은 SIGHT SOS, provider는 `sight-sos`다.
+
+### Studio 붙여넣기용 변경 파일 목록
+
+현재 Studio 판 `runtime/SIGHT-SOS.aix`와 새 AIX를 각각 풀어 모든 파일의 내용을 비교했다. 기준 파일의 SHA-256은 `2daa0abc30cba80faa2d31441f98e636759f531d2b03f4f0978e74b78bb02138`. Studio 편집기에서는 아래 경로의 전체 소스를 붙여넣는다. 각 링크는 커밋 소스이며 경로는 Studio 프로젝트 루트 기준이다.
+
+| 작업 | Studio 경로 |
+|---|---|
+| 교체 | [lib/sightsos/control.js](../../glasses/examples/agent/lib/sightsos/control.js) |
+| 교체 | [lib/sightsos/hud.js](../../glasses/examples/agent/lib/sightsos/hud.js) |
+| 교체 | [lib/sightsos/index.js](../../glasses/examples/agent/lib/sightsos/index.js) |
+| 신규 | [lib/sightsos/route-map.js](../../glasses/examples/agent/lib/sightsos/route-map.js) |
+| 신규 | [lib/sightsos/turn.js](../../glasses/examples/agent/lib/sightsos/turn.js) |
+| 교체 | [pages/call/index.ink](../../glasses/examples/agent/pages/call/index.ink) |
+
+패키지 비교에서는 위 여섯 파일에 더해 `META-INF/aix/manifest.json`과 `VERSION` 두 파일의 내용이 달라졌다. 두 파일은 AIX가 빌드할 때 생성한다. 삭제된 파일은 0개다.
+
+### 야외에서 확인할 화면
+
+- WS5가 `level=nav` 및 `turn={dir, dist_m}`를 보내면 미니맵 아래 오른쪽에 전용 칸을 둔다. 480×352 화면 기준으로 110px 영역에 100% 녹색 도형을 그리고, 바로 밑에 거리를 표시한다. 15m부터 0m까지는 도형 밝기가 0.5초마다 바뀌고 거리 숫자는 계속 밝다. 도착 확인 대기는 깃발과 0m, 확정된 info 프레임은 도형을 지운다.
+- `turn`이 없거나 null, 경고, 60m 초과이면 도형을 숨긴다. GPS 오차·이탈·재조회 판정은 WS5가 담당한다. [실제 Ink 미니맵과 우회전 23m](../../glasses/tests/hud-shots/junction.png) · [좌·우·직진·유턴 / 완만한 좌·우·횡단보도·도착](../../glasses/tests/hud-shots/junction-signs.png)
+- **검증**은 `npm --prefix glasses run check` 172개·타입·포맷 통과, `aix check glasses/examples/agent` 오류 0개, 기존 마이크 정적 분석 경고 1개. 격리 `aix preview`에서 실제 지도 타일과 여덟 도형을 확인했고, 15m 연속 캡처에서 화살표 녹색값 255→61→255, 거리 255 유지를 확인했다. 448×170에서도 거리·안내 세 줄·하단 조작이 읽혔다. 야외 렌즈 시인성은 Studio 동기화 후 착용자가 확인한다.
+
+## 이전 동결본 · 14:00
+
 **14:00 동결본은 `glasses/sight-sos-17ceaa9.aix`다.** 13:53에 커밋 `17ceaa9`의 소스로 패키징해 lead에게 전달했다. 같은 계정의 Studio에 이 파일을 올린 뒤 Hi Rokid에서 동기화한다. 앱 ID, 이름 `SIGHT SOS`, 한국어 설명, provider `sight-sos`를 확인했다. 안경용 데모 토큰이 포함된 팀 비공개 빌드다.
 
 ## 야외 시험 인계

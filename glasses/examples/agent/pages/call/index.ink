@@ -36,7 +36,7 @@
     data: {
       ...presentCall({}, false, {}, 'sight-sos'),
       copy,
-      hud: { main: '', l2: '', l3: '', level: 'info' },
+      hud: { main: '', l2: '', l3: '', level: 'info', turn: null }, turnSize: 110, turnDim: false,
       link: 'connecting', incidentId: '', captureLabel: '', captureWaiting: false, sosCameraOpen: false, audioMode: configuration.glassesToken ? 'checking' : 'whip',
       miniMap: null, hudKind: '', callLine: '', evidenceHint: '', bridgeMic: 'off', bridgePlaybackIssue: false,
       photoFirstTrial: configuration.photoFirstTrial === true,
@@ -302,12 +302,27 @@
     closeViewfinder() {
       if (!this.unloaded && this.data.cameraOpen) this.setData({ cameraOpen: false });
     },
+    updateTurnBlink(turn) {
+      if (turn?.near && !this.pageHidden && !this.unloaded && !this.data.closing) {
+        if (this.turnTimer == null) {
+          this.turnTimer = setInterval(() => this.setData({ turnDim: !this.data.turnDim }), 500);
+        }
+        return;
+      }
+      if (this.turnTimer != null) clearInterval(this.turnTimer);
+      this.turnTimer = null;
+      if (this.data.turnDim && !this.unloaded) this.setData({ turnDim: false });
+    },
     refreshMiniMap(hud) {
+      this.updateTurnBlink(hud?.turn);
       if (!this.routeMap) return;
       const w = typeof window === 'undefined' ? null : window;
       const height = w?.innerHeight || this.windowInfo?.windowHeight || 352;
       const width = w?.innerWidth || this.windowInfo?.windowWidth || 480;
-      const space = !this.pageHidden && !this.data.closing ? height - 205 : 0;
+      const turnSize = Math.max(32, Math.min(110, height - 105, Math.floor(width / 4)));
+      if (this.data.turnSize !== turnSize) this.setData({ turnSize });
+      const reserve = hud?.turn ? 143 + turnSize : 205;
+      const space = !this.pageHidden && !this.data.closing ? height - reserve : 0;
       void this.routeMap.update(hud, width - 44, space);
     },
     readWindowInfo() {
@@ -328,6 +343,7 @@
     onHide() {
       // The native viewfinder or permission dialog can temporarily cover this page.
       this.pageHidden = true;
+      this.updateTurnBlink(null);
       this.routeMap?.clear();
       this.sightsos?.setVisible?.(false);
       this.templeDownAt = null;
@@ -338,6 +354,7 @@
       void this.releaseForExit();
     },
     releaseForExit() {
+      this.updateTurnBlink(null);
       this.routeMap?.clear();
       this.modeRequest?.abort();
       this.sightsos?.stop();
@@ -742,7 +759,7 @@
         <text ink:for="{{captionLines}}" class="caption">{{item}}</text>
         <text ink:if="{{!captionPage}}" class="secondary">자막을 기다리고 있어요</text>
       </view>
-      <view ink:elif="{{hudKind !== 'standby' && hudKind !== 'countdown' && hudKind !== 'canceled' && (hud.main || hud.l2 || hud.l3)}}" class="block hud-{{hud.level}}">
+      <view ink:elif="{{hudKind !== 'standby' && hudKind !== 'countdown' && hudKind !== 'canceled' && (hud.main || hud.l2 || hud.l3)}}" class="block hud-{{hud.level}} {{hud.turn ? 'with-turn' : ''}}">
         <view ink:if="{{hud.level === 'nav' && miniMap}}" class="map-panel">
           <map class="mini-map" style="height: {{miniMap.height}}px" tile-url="{{miniMap.tiles}}" latitude="{{miniMap.lat}}" longitude="{{miniMap.lng}}" zoom="{{miniMap.zoom}}" map-style="{{miniMap.style}}">
             <template slot="overlays">
@@ -751,11 +768,21 @@
           </map>
           <text class="map-credit">OpenFreeMap · © OpenMapTiles · © OpenStreetMap</text>
         </view>
-        <text ink:if="{{hud.level === 'warn'}}" class="notice">△ 주의</text>
-        <text ink:elif="{{hud.level === 'nav'}}" class="eyebrow">도보 안내</text>
-        <text class="main">{{hud.main}}</text>
-        <text ink:if="{{hud.l2}}" class="secondary">{{hud.l2}}</text>
-        <text ink:if="{{hud.l3}}" class="detail">{{hud.l3}}</text>
+        <view class="guidance-row">
+          <view class="guidance-copy">
+            <text ink:if="{{hud.level === 'warn'}}" class="notice">△ 주의</text>
+            <text ink:elif="{{hud.level === 'nav'}}" class="eyebrow">도보 안내</text>
+            <text class="main">{{hud.main}}</text>
+            <text ink:if="{{hud.l2}}" class="secondary">{{hud.l2}}</text>
+            <text ink:if="{{hud.l3}}" class="detail">{{hud.l3}}</text>
+          </view>
+          <view ink:if="{{hud.turn}}" class="turn-panel" style="width: {{turnSize}}px">
+            <view class="turn-symbol" style="width: {{turnSize}}px; height: {{turnSize}}px">
+              <view ink:for="{{hud.turn.parts}}" class="turn-stroke {{hud.turn.near && turnDim ? 'stroke-dim' : ''}}" style="{{item}}"></view>
+            </view>
+            <text class="turn-distance">{{hud.turn.meters}}m</text>
+          </view>
+        </view>
       </view>
       <view ink:elif="{{hudKind !== 'countdown' && hudKind !== 'canceled'}}" class="block">
         <text class="main">{{audioMode === 'checking' ? '음성 설정 확인 중' : audioMode === 'unavailable' ? '음성 설정 확인 필요' : audioMode === 'browser' ? '브라우저 음성 모드' : audioMode === 'bridge' ? '동행 음성 안내' : phase === 'idle' ? '도움이 필요하면' : title}}</text>
@@ -822,6 +849,14 @@
   .body { display: flex; flex-direction: column; flex: 1; min-height: 0; justify-content: center; }
   .block, .viewfinder { display: flex; flex-direction: column; gap: 4px; }
   .hud-warn { padding: 4px 10px; border-left: 1px dashed var(--g72); }
+  .with-turn { flex: 1; justify-content: flex-end; }
+  .guidance-row { display: flex; flex-direction: row; align-items: flex-end; gap: 12px; }
+  .guidance-copy { display: flex; flex-direction: column; flex: 1; min-width: 0; gap: 4px; }
+  .turn-panel { display: flex; flex-direction: column; align-items: center; flex-shrink: 0; }
+  .turn-symbol { position: relative; }
+  .turn-stroke { position: absolute; background-color: var(--g100); }
+  .turn-distance { font-family: monospace; font-weight: 600; font-size: 20px; line-height: 24px; color: var(--g100); }
+  .stroke-dim { background-color: var(--g24); }
   .map-panel { display: flex; flex-direction: column; margin-bottom: 3px; }
   .mini-map { width: 100%; border: 1px solid var(--g24); }
   .map-credit { font-size: 11px; line-height: 14px; color: var(--g72); text-align: right; }
