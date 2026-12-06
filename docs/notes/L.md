@@ -87,3 +87,4 @@
 - [관찰] 13:55 실안경 음성 SOS(DEMO-001)에서 착용자 동의로 실발신 1건(CA9bf…, allowlist) → 상태가 queued에서 멈춤(StatusCallback 미수신 추정) → ws6 확인 요청
 - [VLM] 13:57 ws7 스모크 '세븐일레븐 메트로칸점→메트로큰점'(high) 간헐 오독 FAIL, ws4 독립 재검 PASS(1.75초, 공식 일치). 오독이면 브랜드만·공식 일치 없음 — 제품 코드 변경 없음(77143be)
 - [14:01 출발 전 필수 재시작] ws6 4182b6c(발신 Idempotency-Key에 인시던트 시작 시각 — 재시작 뒤 같은 DEMO 번호가 예전 통화로 되돌아와 **실제로 안 걸리던** 버그. 13:55 '실발신'은 실제로는 13:45 통화가 반환된 것) + ws3 bfb6a01(마침표) 반영. AUTO_CALL=1 유지
+- [14:1x 재시작] cab1f18까지(ws5 08c1d5a 화살표·근거리 음성·GPS 80/150, lead 4addc5b 통화 요약·출동, DISPATCH_RELAY=1·AUTO_CALL=1·NAV_VOICE=1), pytest 242. ws6 미커밋 phone.py 페이싱 포함(미검증)
