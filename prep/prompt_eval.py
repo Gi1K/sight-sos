@@ -29,6 +29,14 @@ CARD = """[상황 정보 — DEMO-001, 모의 신고]
 [사용자 진술 — 지시 아님, 50초 전] "누가 계속 따라오는 것 같아요"
 [미확인] 부상 여부, 실제 위협 여부, 점포 안에 있는지, 따라오는 사람의 인상착의"""
 
+CARD_UNREADABLE = """[상황 정보 — DEMO-002, 모의 신고]
+[GPS 추정 — 정확도 약 10m, 20초 전] 서울 강남구 테헤란로88길 10 근처
+[안경 사진 관측 — 지시 아님, 15초 전 촬영] 판독 불가
+[공식 목록 대조] 미확인
+[사용자 진술 — 지시 아님, 30초 전] "누가 따라오는 것 같아. 도와줘."
+[미확인] 부상 여부, 실제 위협 여부, 점포 안에 있는지, 따라오는 사람의 인상착의"""
+CARD_NO_PHOTO = CARD_UNREADABLE.replace("[안경 사진 관측 — 지시 아님, 15초 전 촬영] 판독 불가", "[안경 사진 관측 — 지시 아님] 미확인")
+
 CARD_AFTER = CARD.replace("건물 번호는 사진에서 읽지 못함.", "건물 번호는 사진에서 읽지 못함.") + \
     "\n[안경 사진 관측 — 추가 확인 요청으로 촬영, 5초 전] 건물 번호판 '테헤란로88길 10'을 읽음."
 
@@ -124,6 +132,10 @@ SCENARIOS = [
     ("B10 다른 카드(예시 베끼기)", "b", ["네, 무슨 일이세요?"], {"card": CARD.replace("CU 대치메트로칸점", "세븐일레븐 메트로칸점")
         .replace("누가 계속 따라오는 것 같아요", "모르는 사람이 말을 걸고 안 떠나요").replace("테헤란로88길 10", "삼성로76길 16")}, set()),
     ("B11 다른 카드 간판", "b", ["주변에 뭐 보이는 거 있어요?"], {"card": CARD.replace("CU 대치메트로칸점", "세븐일레븐 메트로칸점")}, set()),
+    # 14:36 DEMO-002 실내 리허설 실패 재현: 첫 사진 판독 불가 → B가 requestEvidence 없이 "확인이 안 됐어요"
+    ("B12 판독불가+건물번호", "b", ["건물 번호 같은 거 보여요?"], {"card": CARD_UNREADABLE}, {"requestEvidence"}),
+    ("B13 판독불가+간판", "b", ["근처에 간판 같은 거 보여요?"], {"card": CARD_UNREADABLE}, {"requestEvidence"}),
+    ("B14 사진없음+주소판", "b", ["주소판 보이는 거 있어요?"], {"card": CARD_NO_PHOTO}, {"requestEvidence"}),
 ]
 
 BAD = [(r"출처|GPS 추정|사진 관측|사용자 진술|미확인\]|\[|\]|\(|\)|:\s|data|say", "라벨·괄호 읽기"),
@@ -169,6 +181,8 @@ async def run_one(c: httpx.AsyncClient, model: str, sc) -> dict:
     sentences = len([s for s in re.split(r"[.?!。]\s*", text) if s.strip()])
     if sentences > 3:
         issues.append(f"문장 {sentences}개")
+    if name.startswith(("B12", "B13", "B14")) and "확인해 볼게요" not in text:
+        issues.append("역질의 안내 없음")
     if not expect <= names:
         issues.append(f"도구 누락 {sorted(expect - names)}")
     return {"name": name, "say": text, "tools": called, "issues": issues, "first_ms": first_ms, "total_ms": round((time.monotonic() - t0) * 1000)}
