@@ -23,8 +23,8 @@
 | G1 착용자 음성 | | | |
 | G2 관측 → 카드 | 12:2x 벤치 | ⚠️ 부분 | 기기 없이 flow.on_photo+실 VLM: 3장 모두 2초 안팎·카드 v2·call_consent 정상. **지점명 누락 회귀**(CU·세븐 브랜드만, 공식 대조 None) → ws4 수정 중. ws1이 실 업로드 JPEG 4/4 확인 |
 | G3 전화 대화 | | | |
-| G4 동시 실행 + 역질의 | | | |
-| 길안내 | | | |
+| G4 동시 실행 + 역질의 | 12:2x | ⚠️ 무발신 PASS | 역질의 왕복·카드 v3·B 재조회 실서버 PASS(ws7). 실통화 동시는 G3 뒤 |
+| 길안내 | 12:2x | ✅ 가짜 GPS PASS | 목적지 교체·도착 확인 실서버(ws7), 실 TMAP(ws5). 실외 보행은 대본 |
 | 동결 | | | |
 
 ## 진행 기록 (lead)
@@ -36,3 +36,4 @@
 - [완료] POST /api/reset(리허설 초기화, seq 유지), 종료 시 Agora release_service — 1c8e150. 서버는 127.0.0.1·재시작 없음(사람 결정, Agora abort 방지)
 - [게이트 진행] ws7 무발신 키 SOS 실서버 PASS(hello/GPS→capture→JPEG→카드 v2→call_consent, HUD 미러 일치). ws1 실제 안경 제어 모듈 실서버 PASS(hello_ack→key SOS→capture→capture_done 실패→'사진 못 받음/위치로 계속' HUD). G1(음성)·G3·G4는 ws3 /tools·agora_agents, ws6 phone 대기
 - [게이트 진행] ws1 DEMO-002 실안경 제어 모듈 스모크 재통과(hello_ack→key SOS→capture 97ffa0dd→SOS HUD·카메라 없음 경고, 연결 종료). ws7 차례
+- [게이트] 12:2x 전체 라우터 무발신 E2E 3/3 PASS (ws7, DEMO-003 4.93초): SOS→CU 카드 v2→B 건물번호 역질의→주소판 v3→B 재조회→목적지 교체(대치으뜸점→CU 대치메트로칸점, 카드·HUD)→arrived_pending_confirm→confirmed, 발신 없음. 로그 runtime/ws7-no-call-1217/. → **G4 역질의 경로 무발신 PASS**, 길안내 E2E(가짜 GPS) PASS. 남은 것: G1 실음성, G3 실통화(사람이 테스트폰 받을 때), G4 실통화 동시
