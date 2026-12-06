@@ -24,3 +24,33 @@ export function hudView(msg) {
 }
 
 export const EMPTY_HUD = Object.freeze({ main: '', l2: '', l3: '', level: 'info' });
+
+// The server owns the call lifecycle. Retain its last status as a small header
+// label while the three main lines switch to navigation or an evidence question.
+const CALL_LINES = new Map([
+  ['테스트 신고 발신', '발신 요청'],
+  ['신고 전화 연결 중', '연결 중'],
+  ['신고 전화 연결됨', '연결됨'],
+  ['전화 연결 실패', '연결 실패'],
+  ['신고 전화 종료', '종료'],
+]);
+
+export function presentHud(msg) {
+  const hud = hudView(msg);
+  const callLine = CALL_LINES.get(hud.main);
+  const standby = hud.main === 'SIGHT SOS' && ['대기 중', 'Standing by'].includes(hud.l2);
+  const evidence = hud.main === '전화 상대 질문' || hud.main === 'Caller asks';
+  return {
+    hud,
+    hudKind: evidence ? 'evidence' : callLine ? 'call' : standby ? 'standby' : '',
+    ...(callLine !== undefined ? { callLine } : {}),
+  };
+}
+
+export function callLineFromStatus(status) {
+  if (status === 'in-progress') return '연결됨';
+  if (status === 'completed') return '종료';
+  if (['failed', 'busy', 'no-answer', 'canceled', 'rejected'].includes(status)) return '연결 실패';
+  if (status === 'ringing') return '연결 중';
+  return ['requested', 'queued', 'initiated'].includes(status) ? '발신 요청' : '';
+}

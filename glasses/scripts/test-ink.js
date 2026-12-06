@@ -42,15 +42,22 @@ const navFrame = process.env.INK_HUD_FRAME
       level: 'nav',
       lines: ['→ 세븐일레븐 대치으뜸점', '보행자도로를 따라 56m 이동', '남은 408m'],
     };
+const captionPreview = process.env.INK_WEARER_CAPTION;
+const captionTransport =
+  captionPreview &&
+  localCallTransport.replace(
+    'getCaptions() { return new Promise(() => {}); }',
+    `getCaptions({after}) { return after ? new Promise(() => {}) : Promise.resolve({revision:1,status:'connected',messages:[{id:'assistant:1',role:'assistant',text:${JSON.stringify(captionPreview)},status:'final'}]}); }`,
+  );
 const navPreview = {
   'configuration.js':
-    "export default { backendURL: 'http://127.0.0.1:8000', glassesToken: 'preview', authorization: () => '' };",
+    "export default { backendURL: 'PREVIEW_ORIGIN', glassesToken: 'preview', authorization: () => '' };",
   'lib/sightsos/control.js': `
     export function wsUrlFor() { return ''; }
     export function createControlChannel({onState, onMessage}) {
       return { start() {
         onState('open');
-        onMessage(${JSON.stringify(navFrame)});
+        for (const frame of ${JSON.stringify(Array.isArray(navFrame) ? navFrame : [navFrame])}) onMessage(frame);
       }, stop() {} };
     }`,
 };
@@ -87,6 +94,17 @@ export default {
 };`;
 files['pages/probe/index.ink'] =
   `<script setup>${probe}</script><page><view style="width: 200px; height: 100px;" bindtap="run"><text>Run runtime check</text></view></page>`;
+const bridgeOrigin = process.env.INK_BRIDGE_URL;
+if (bridgeOrigin) {
+  if (new URL(bridgeOrigin).hostname !== '127.0.0.1' || new URL(bridgeOrigin).port === '8000')
+    throw new Error('Use a private loopback port for the bridge test.');
+  files['pages/probe/index.ink'] = await readFile(
+    path.join(root, 'tests/ink/bridge-probe.ink'),
+    'utf8',
+  );
+  files['pages/probe/bridge-config.js'] =
+    'export default ' + JSON.stringify({ backendURL: bridgeOrigin, glassesToken: 'ws1-loopback' });
+}
 const manifest = JSON.parse(files['app.json']);
 manifest.pages.push('pages/probe/index');
 files['app.json'] = JSON.stringify(manifest);
@@ -96,12 +114,24 @@ const html = `<!doctype html><html><meta charset="utf-8"><style>body{margin:16px
 import { createInkView } from '/ink/index.js';
 try {
 const files = await (await fetch('/bundle')).json();
+if (${Boolean(bridgeOrigin)}) {
+  // An isolated 640 Hz browser MediaStream makes rate and PCM checks deterministic.
+  navigator.mediaDevices.getUserMedia = async () => {
+    const ctx = new AudioContext({ sampleRate: 48000 });
+    const dest = ctx.createMediaStreamDestination();
+    const source = ctx.createOscillator();
+    source.frequency.value = 640;
+    source.connect(dest); source.start(); await ctx.resume();
+    return dest.stream;
+  };
+}
 const views = [];
 for (const [id,width,height,themeName] of [['color',448,170,'yodaos-sprite-color'],['green',448,170,'yodaos-sprite-greenonly'],['large',480,352,'yodaos-sprite-greenonly']]) {
   const view = await createInkView({ canvas: document.getElementById(id), width, height, themeName,
     scriptExecution: { timeoutMs: 10000 } });
   const bundle = id === 'green' ? {...files, 'lib/agora-aiui/voice.js': ${JSON.stringify(localCallTransport)}} :
-    id === 'large' ? {...files, 'configuration.js': ${JSON.stringify(navPreview['configuration.js'])}, 'lib/sightsos/control.js': ${JSON.stringify(navPreview['lib/sightsos/control.js'])}} : files;
+    id === 'large' ? {...files, 'configuration.js': ${JSON.stringify(navPreview['configuration.js'])}.replace('PREVIEW_ORIGIN',location.origin), 'lib/sightsos/control.js': ${JSON.stringify(navPreview['lib/sightsos/control.js'])}} : files;
+  if (id === 'large' && ${Boolean(captionPreview)}) bundle['lib/agora-aiui/voice.js'] = ${JSON.stringify(captionTransport || '')};
   view.startRendering(); view.openBundle({appId:'sdk-example-'+id,files:bundle}); views.push(view);
 }
 const probe = await createInkView({canvas:document.getElementById('probe'),width:200,height:100,permissionChecks:true,permissionRequests:true,
@@ -122,6 +152,11 @@ const server = createServer(async (request, response) => {
     if (url.pathname === '/') {
       response.setHeader('Content-Type', 'text/html');
       response.end(html);
+      return;
+    }
+    if (url.pathname === '/api/state') {
+      response.setHeader('Content-Type', 'application/json');
+      response.end(JSON.stringify({ settings: { glasses_audio: 'whip' }, incident: null }));
       return;
     }
     if (url.pathname === '/bundle') {
@@ -251,6 +286,14 @@ try {
       2,
     ),
   );
+  if (captionPreview) {
+    await call('Runtime.evaluate', {
+      expression:
+        "window.views[2].dispatchInput('keydown','Enter'); window.views[2].dispatchInput('keyup','Enter'); true",
+      userGesture: true,
+    });
+    await delay(3800);
+  }
   if (process.env.INK_HUD_SCREENSHOT) {
     const capture = await call('Runtime.evaluate', {
       expression: "document.getElementById('large').getBoundingClientRect().toJSON()",

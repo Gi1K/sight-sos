@@ -1,5 +1,5 @@
 // SIGHT SOS 안경 ⇄ 서버 제어 채널 (docs/03_CONTRACTS.md §5, `/ws/glasses?token=…`).
-// whip 모드에서는 제어 메시지(GPS·SOS·촬영·HUD)만 오간다. 바이너리(오디오)는 무시한다.
+// bridge에서는 같은 소켓의 바이너리 프레임으로 PCM을 전달한다. 제어 메시지만 재접속 큐에 남긴다.
 // 기기 API(WebSocket, geolocation, 타이머)는 주입할 수 있게 해서 Node 테스트로 검증한다.
 
 const RECONNECT_MS = [1000, 2000, 5000];
@@ -24,6 +24,7 @@ export function createControlChannel({
   token,
   appVersion = '0.1.0',
   onMessage = () => {},
+  onAudio = () => {},
   onState = () => {},
   log = () => {},
   WebSocketImpl = globalThis.WebSocket,
@@ -49,11 +50,11 @@ export function createControlChannel({
     }
   }
 
-  function writeFrame(obj) {
+  function writeFrame(frame) {
     const sock = ws;
     if (!sock || sock.readyState !== 1) return false;
     try {
-      sock.send(JSON.stringify(obj));
+      sock.send(frame);
       return true;
     } catch {
       // The radio can disconnect between readyState and send.
@@ -70,13 +71,13 @@ export function createControlChannel({
   }
 
   function send(obj) {
-    if (writeFrame(obj)) return true;
+    if (writeFrame(JSON.stringify(obj))) return true;
     if (obj.type === 'sos' || obj.type === 'capture_done') queue.push(obj); // 중요한 건 다시 붙으면 보낸다
     return false;
   }
 
   function flush() {
-    while (queue.length && writeFrame(queue[0])) queue.shift();
+    while (queue.length && writeFrame(JSON.stringify(queue[0]))) queue.shift();
   }
 
   function connect() {
@@ -91,16 +92,22 @@ export function createControlChannel({
       return;
     }
     ws = sock;
+    sock.binaryType = 'arraybuffer';
     sock.onopen = () => {
       if (ws !== sock) return;
       attempt = 0;
       setState('open');
-      if (!writeFrame({ type: 'hello', device: 'rokid', app_version: appVersion })) return;
+      if (!writeFrame(JSON.stringify({ type: 'hello', device: 'rokid', app_version: appVersion })))
+        return;
       flush();
       sentFixTs = 0; // 다시 붙으면 마지막 위치를 한 번 더 보낸다
     };
     sock.onmessage = (ev) => {
-      if (ws !== sock || typeof ev.data !== 'string') return; // 바이너리(오디오)는 whip 모드에서 쓰지 않는다
+      if (ws !== sock) return;
+      if (typeof ev.data !== 'string') {
+        if (ev.data instanceof ArrayBuffer) onAudio(ev.data);
+        return;
+      }
       let msg;
       try {
         msg = JSON.parse(ev.data);
@@ -188,6 +195,10 @@ export function createControlChannel({
           /* 이미 닫힘 */
         }
       setState('stopped');
+    },
+    sendAudio(buffer) {
+      // Never queue speech across a lost/slow connection.
+      return ws?.readyState === 1 && !(ws.bufferedAmount > 8000) && writeFrame(buffer);
     },
     sos(source = 'key') {
       return send({ type: 'sos', source });

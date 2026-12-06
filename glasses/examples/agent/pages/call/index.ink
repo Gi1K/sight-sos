@@ -6,6 +6,9 @@
   import { getCallCopy } from './copy.js';
   import { createCallTools } from './tools.js';
   import wx from 'wx';
+  import { AudioContext } from 'audio';
+  import { createPcmPlayer } from '../../lib/sightsos/bridge-audio.js';
+  import { callLineFromStatus } from '../../lib/sightsos/hud.js';
   import { createSightSos } from '../../lib/sightsos/index.js';
   import { captureInkPhoto, capturePhoto, encodePhoto } from './photo.js';
   import configuration from '../../configuration.js';
@@ -33,7 +36,8 @@
       ...presentCall({}, false, {}, 'sight-sos'),
       copy,
       hud: { main: '', l2: '', l3: '', level: 'info' },
-      link: 'connecting', incidentId: '', captureLabel: '', sosCameraOpen: false, audioMode: 'whip',
+      link: 'connecting', incidentId: '', captureLabel: '', sosCameraOpen: false, audioMode: configuration.glassesToken ? 'checking' : 'whip',
+      hudKind: '', callLine: '', evidenceHint: '', bridgeMic: 'off', bridgePlaybackIssue: false,
       photoFirstTrial: configuration.photoFirstTrial === true,
       inkCamera: configuration.cameraCapture === 'ink-camera' && !configuration.photoFirstTrial,
       cameraOpen: false,
@@ -73,7 +77,10 @@
         if ((this.data.canControl || this.data.reviewAfterCall) && !this.data.cameraOpen && this.reader) this.renderCaptions(now);
       }, 100);
       if (configuration.glassesToken) {
-        this.sightsos = createSightSos({ page: this, wx, config: configuration });
+        this.sightsos = createSightSos({ page: this, wx, config: configuration,
+          makePlayer: () => createPcmPlayer(new AudioContext()),
+        });
+        void this.syncAudioMode();
         this.sightsos.start();
       }
       this.backend = createHttpVoiceBackend({
@@ -87,19 +94,45 @@
           this.templeDownAt == null) this.templeDownAt = Date.now();
     },
     async syncAudioMode() {
+      const callRevision = this.callRevision;
+      const evidenceRevision = this.evidenceRevision;
       const previous = this.modeRequest;
       previous?.abort();
       const controller = new AbortController();
       this.modeRequest = controller;
+      const timeout = setTimeout(() => controller.abort(), 5000);
       try {
         const r = await fetch(configuration.backendURL + '/api/state', {
           headers: { 'ngrok-skip-browser-warning': '1' }, signal: controller.signal,
         });
-        if (!r.ok) return;
-        const mode = (await r.json()).settings?.glasses_audio;
-        if (!this.unloaded && !controller.signal.aborted && ['browser', 'bridge', 'whip'].includes(mode))
-          this.setData({ audioMode: mode });
-      } catch { /* The next hello_ack refreshes the public settings. */ }
+        if (!r.ok) throw new Error('Mode unavailable');
+        const snapshot = await r.json();
+        const mode = snapshot.settings?.glasses_audio;
+        if (this.unloaded || controller.signal.aborted) return;
+        if (!['browser', 'bridge', 'whip'].includes(mode)) throw new Error('Mode unavailable');
+        if (mode !== 'whip' && this.data.active) this.stop();
+        this.sightsos?.setAudioMode(mode);
+        const patch = { audioMode: mode };
+        if (this.callRevision === callRevision) patch.callLine = callLineFromStatus(snapshot.incident?.call?.status);
+        if (this.data.evidenceHint && this.evidenceRevision === evidenceRevision &&
+            snapshot.incident?.pending_question !== 'evidence_consent') {
+          patch.evidenceHint = '';
+          if (this.data.hudKind === 'evidence') {
+            patch.hudKind = '';
+            patch.hud = { main: '', l2: '', l3: '', level: 'info' };
+          }
+        }
+        this.setData(patch);
+      } catch {
+        if (!this.unloaded && this.modeRequest === controller && ['checking','unavailable'].includes(this.data.audioMode))
+          this.setData({ audioMode: 'unavailable' });
+      } finally { clearTimeout(timeout); }
+    },
+    toggleBridgeMic() {
+      if (this.pageHidden || this.unloaded || this.data.closing || this.data.active || this.data.audioMode !== 'bridge') return;
+      if (Date.now() < this.nextControlAt) return;
+      this.nextControlAt = Date.now() + 350;
+      void this.sightsos?.toggleMic();
     },
     shareCaptureWithVoice(bytes) {
       if (!this.photoSessionId || !this.captionController || this.unloaded) return;
@@ -168,6 +201,16 @@
         return;
       }
       if (event.code !== 'Enter') return;
+      if (this.data.audioMode === 'unavailable') {
+        event.preventDefault();
+        void this.syncAudioMode();
+        return;
+      }
+      if (this.data.audioMode === 'bridge') {
+        event.preventDefault();
+        this.toggleBridgeMic();
+        return;
+      }
       if (this.data.readingCaptions || this.data.reviewAfterCall || (this.data.canControl && this.data.photoReady)) {
         event.preventDefault();
         this.activateSelection();
@@ -254,11 +297,13 @@
     onShow() {
       this.readWindowInfo();
       this.pageHidden = false;
+      this.sightsos?.setVisible?.(true);
       this.resumePhoto?.();
     },
     onHide() {
       // The native viewfinder or permission dialog can temporarily cover this page.
       this.pageHidden = true;
+      this.sightsos?.setVisible?.(false);
       this.templeDownAt = null;
       this.sightsos?.cancelCapture();
       if (this.data.inkCamera && (this.data.cameraOpen || this.photoController)) this.cancelPhoto();
@@ -629,11 +674,17 @@
   <view ink:if="{{closing}}" class="screen closing"><text class="main">대화를 마치는 중</text></view>
   <view ink:else class="screen">
     <view class="header">
+      <view class="chips">
       <view class="chip">
         <view class="dot {{link === 'open' ? 'dot-on' : ''}}"></view>
         <text class="chip-label">{{link === 'open' ? '안경 연결' : '서버 연결 중'}}</text>
       </view>
-      <text class="meta">{{incidentId || 'SIGHT SOS'}}</text>
+      <view ink:if="{{callLine && (hudKind !== 'call' || readingCaptions || (captionPage && canControl))}}" class="chip call-chip">
+        <text class="chip-label">통화 · {{callLine}}</text>
+      </view>
+      </view>
+      <text ink:if="{{evidenceHint && hudKind !== 'evidence'}}" class="notice">{{evidenceHint}}</text>
+      <text ink:else class="meta">{{incidentId || 'SIGHT SOS'}}</text>
     </view>
 
     <view class="body">
@@ -641,12 +692,21 @@
         <text class="main">{{captureLabel || '사진 촬영'}}</text>
         <camera class="camera-preview"></camera>
       </view>
-      <view ink:elif="{{readingCaptions || (!hud.main && !hud.l2 && !hud.l3 && captionPage && (canControl || reviewAfterCall))}}" class="block">
+      <view ink:elif="{{hudKind === 'evidence'}}" class="block question">
+        <text class="eyebrow">{{hud.main}}</text>
+        <text class="main">{{hud.l2}}</text>
+        <text class="secondary">{{hud.l3}}</text>
+      </view>
+      <view ink:elif="{{hudKind === 'call' && !readingCaptions && !(captionPage && canControl)}}" class="block">
+        <text class="eyebrow">모의 신고 통화</text>
+        <text class="main">{{hud.main}}</text>
+      </view>
+      <view ink:elif="{{readingCaptions || ((hudKind === 'standby' || hudKind === 'call' || (!hud.main && !hud.l2 && !hud.l3)) && captionPage && (canControl || reviewAfterCall))}}" class="block">
         <text class="eyebrow">{{captionSpeaker === 'user' ? '내가 한 말' : '동행 안내'}}</text>
         <text ink:for="{{captionLines}}" class="caption">{{item}}</text>
         <text ink:if="{{!captionPage}}" class="secondary">자막을 기다리고 있어요</text>
       </view>
-      <view ink:elif="{{hud.main || hud.l2 || hud.l3}}" class="block hud-{{hud.level}}">
+      <view ink:elif="{{hudKind !== 'standby' && (hud.main || hud.l2 || hud.l3)}}" class="block hud-{{hud.level}}">
         <text ink:if="{{hud.level === 'warn'}}" class="notice">△ 주의</text>
         <text ink:elif="{{hud.level === 'nav'}}" class="eyebrow">도보 안내</text>
         <text class="main">{{hud.main}}</text>
@@ -654,8 +714,8 @@
         <text ink:if="{{hud.l3}}" class="detail">{{hud.l3}}</text>
       </view>
       <view ink:else class="block">
-        <text class="main">{{audioMode === 'browser' ? '브라우저 음성 모드' : audioMode === 'bridge' ? '브리지 음성 모드' : phase === 'idle' ? '도움이 필요하면' : title}}</text>
-        <text class="secondary">{{audioMode !== 'whip' ? '사진·위치 안내를 표시해요' : captionStatus === 'Captions unavailable' ? copy.transcriptFailed : hint}}</text>
+        <text class="main">{{audioMode === 'checking' ? '음성 설정 확인 중' : audioMode === 'unavailable' ? '음성 설정 확인 필요' : audioMode === 'browser' ? '브라우저 음성 모드' : audioMode === 'bridge' ? '동행 음성 안내' : phase === 'idle' ? '도움이 필요하면' : title}}</text>
+        <text class="secondary">{{audioMode === 'checking' || audioMode === 'unavailable' ? '서버 연결 상태를 확인해 주세요' : audioMode === 'bridge' ? (bridgeMic === 'on' ? '지금 상황을 말해 주세요' : '마이크를 켜고 말씀해 주세요') : audioMode === 'browser' ? '사진·위치 안내를 표시해요' : captionStatus === 'Captions unavailable' ? copy.transcriptFailed : hint}}</text>
         <text ink:if="{{phase === 'idle'}}" class="detail">템플 버튼을 길게 눌러도 돼요</text>
       </view>
     </view>
@@ -663,6 +723,11 @@
     <text ink:if="{{photoStatus && !cameraOpen}}" class="notice">{{photoStatus}}</text>
     <view class="footer">
       <text ink:if="{{cameraOpen || sosCameraOpen}}" class="detail">카메라 사용 중</text>
+      <view ink:elif="{{audioMode === 'bridge'}}" class="controls">
+        <view class="action selected" catchtap="toggleBridgeMic"><text class="cursor">&gt;</text><text class="action-label">{{bridgeMic === 'on' ? '마이크 끄기' : bridgeMic === 'starting' ? '켜는 중' : '마이크 켜기'}}</text></view>
+        <text ink:if="{{bridgeMic === 'error'}}" class="notice">마이크를 확인해 주세요</text>
+        <text ink:elif="{{bridgePlaybackIssue}}" class="notice">소리를 다시 연결하세요</text>
+      </view>
       <view ink:elif="{{readingCaptions}}" class="controls">
         <view class="action selected" catchtap="activateSelection"><text class="action-label">&gt; 돌아가기</text></view>
         <text class="detail">{{captionPage}} / {{captionTotal}}</text>
@@ -681,6 +746,7 @@
         <view class="action {{voiceFocus === 'end' ? 'selected' : ''}}" catchtap="selectVoiceEnd"><text class="cursor">{{voiceFocus === 'end' ? '>' : ''}}</text><text class="action-label">{{phase === 'connecting' ? copy.cancel : copy.end}}</text></view>
         <view ink:if="{{canControl}}" class="action {{voiceFocus === 'sound' ? 'selected' : ''}}" catchtap="selectVoiceSound"><text class="cursor">{{voiceFocus === 'sound' ? '>' : ''}}</text><text class="action-label">{{canResume ? copy.resume : speakerMuted ? copy.soundOn : copy.sound}}</text></view>
       </view>
+      <view ink:elif="{{audioMode === 'unavailable'}}" class="action selected" catchtap="syncAudioMode"><text class="action-label">설정 다시 확인</text></view>
       <view ink:elif="{{audioMode === 'whip'}}" class="action selected" catchtap="activateOrb"><text class="cursor">&gt;</text><text class="action-label">{{photoFirstTrial ? trialStartLabel : phase === 'failed' ? copy.retry : phase === 'stopped' ? copy.restart : copy.start}}</text></view>
       <text ink:if="{{active}}" class="meta">{{clock}}</text>
     </view>
@@ -694,9 +760,12 @@
     display: flex; flex-direction: column; background-color: #000; font-family: sans-serif;
     color: var(--g72);
   }
-  .header, .chip, .footer, .controls, .action { display: flex; flex-direction: row; align-items: center; }
+  .header, .chips, .chip, .footer, .controls, .action { display: flex; flex-direction: row; align-items: center; }
   .header, .footer { justify-content: space-between; flex-shrink: 0; }
   .header { height: 28px; border-bottom: 1px solid var(--g24); padding-bottom: 6px; }
+  .chips { gap: 6px; }
+  .call-chip { border-color: var(--g72); }
+  .question { padding: 6px 12px; border: 1px solid var(--g72); border-radius: 6px; background-color: var(--g12); }
   .chip { height: 20px; padding: 0 8px; gap: 6px; border: 1px solid var(--g24); border-radius: 4px; }
   .chip-label, .eyebrow, .notice { font-size: 12px; line-height: 16px; color: var(--g72); }
   .dot { height: 6px; width: 6px; border-radius: 4px; border: 1px solid var(--g48); }
