@@ -1,6 +1,19 @@
 # WS1 · 안경 설치와 현장 확인
 
-**최신 Studio 업로드 파일은 `glasses/sight-sos-55f30b8.aix`다.** A6/A7과 13:30 실기기 피드백 수정이 포함돼 있다. 주최 레시피의 앱 ID를 유지한 SIGHT SOS 한국어 빌드다. 패키지에는 안경용 데모 토큰이 들어 있으므로 팀의 비공개 테스트 버전으로 사용한다.
+**14:00 동결본은 `glasses/sight-sos-17ceaa9.aix`다.** 13:53에 커밋 `17ceaa9`의 소스로 패키징해 lead에게 전달했다. 같은 계정의 Studio에 이 파일을 올린 뒤 Hi Rokid에서 동기화한다. 앱 ID, 이름 `SIGHT SOS`, 한국어 설명, provider `sight-sos`를 확인했다. 안경용 데모 토큰이 포함된 팀 비공개 빌드다.
+
+## 야외 시험 인계
+
+| 항목 | 동결본에서 확인한 동작 | 실안경 확인 |
+|---|---|---|
+| 촬영과 GPS | 앱이 배경이면 “화면을 열어 주세요”. 요청 기한 안에 복귀하면 같은 ID로 한 번 재시도한다. GPS (0,0)은 보내지 않는다. | 앱을 앞으로 가져오고 같은 ID의 사진 한 장과 첫 유효 GPS를 확인한다. |
+| 자동 신고 HUD | 서버가 보낸 “자동 신고 10초”부터 “자동 신고 1초”까지와 “취소: '취소'라고 말하기”를 표시한다. 다음 프레임이 “자동 신고 취소됨” 또는 “테스트 신고 발신”이면 그 문구로 바뀐다. 타이머·발신은 서버가 담당한다. 기본 `AUTO_CALL=0`이면 카운트다운이 오지 않는다. | 켜진 시험에서 초 수와 취소 문장의 작은따옴표가 야외에서 읽히는지 확인한다. |
+| 통화와 역질의 | 연결 중·연결됨·실패·종료를 표시한다. 역질의는 “전화 상대 질문 / 건물번호 확인 / 찍어도 될까요?” 세 줄이다. | 질문과 통화 상태가 한눈에 보이는지 확인한다. |
+| 길안내 미니맵 | WS5 `03b8f43`의 실제 `GET /api/nav/route`를 격리 서버에 붙였다. 활성 TMAP 경로 13개 좌표를 GPX로 겹치고 도보 안내 세 줄 위에 작게 그린다. 일시정지·도착 확인·빈 경로·타일 조회 실패·세로 공간 부족 시 텍스트 안내를 유지한다. | 핫스팟에서 경로선, 화살표, 16번째 글자 “동”, 남은 거리를 읽는다. |
+
+- [카운트다운 화면](../../glasses/tests/hud-shots/countdown.png) · [통화 중 역질의 화면](../../glasses/tests/hud-shots/evidence.png) · [동결본의 408m 미니맵](../../glasses/tests/hud-shots/minimap.png)
+- **검증**은 `npm --prefix glasses run check` 테스트 171개, 타입·포맷 통과. `aix check glasses/examples/agent` 오류 0개, 기존 마이크 정적 분석 경고 1개. 격리된 `aix preview`에서 배경 타일 4개의 HTTP 200을 먼저 확인했고, 최종 앱 화면에서도 경로 API와 실제로 그리는 MVT 타일 2개가 HTTP 200이었다. 도보 → 일시정지 → 도착 확인 → 도보 전환을 확인했다. 통화와 촬영 시험은 공용 서버에 보내지 않았다.
+- **빌드**는 480,137바이트, SHA-256 `39d669299e063bc8c8cec395b0376bafd8036a5195fb6f1d8cecef748624f327`. 미니맵은 `5fb1f3b`, 카운트다운은 `17ceaa9`, 촬영·GPS는 `55f30b8`·`a623fb9`다.
 
 ## 기기를 받기 전
 
@@ -38,7 +51,7 @@ npm --prefix glasses run example:server
 
 **실기기 판정 대기** — Hi Rokid 동기화, WHIP 인사·음질·말 끊기, 서버 알림 청취, 도메인 등록 필요 여부, GPS 첫 측정, 셔터 지연, 한글·기호와 야외 밝기, 템플 키 코드. 긴 누름은 같은 `GlobalHook`의 누름과 뗌 사이 800ms로 구현했다. 기기에서 두 이벤트가 모두 오는지 대본에 따라 확인한다.
 
-**예비 작업** — A7 bridge 예비 음성은 아래 별도 빌드에서 기기 대기 중이다. A9 지도 오버레이에는 경로 좌표열과 MVT 타일 주소가 필요하다. 현 계약은 안경에 HUD 문구를 전송한다. A8 설치·동기화 절차는 이 문서 앞부분에 있다.
+**예비 작업** — A7 bridge 예비 음성은 아래 별도 빌드에서 기기 대기 중이다. A9 활성 경로의 배포와 검증 결과는 위 야외 시험 인계에 기록했다. A8 설치·동기화 절차는 이 문서 앞부분에 있다.
 
 **인계** — 레시피 서버는 포트 `8787`에서 실행 중이다. 마지막 확인 시 공용 `/ws/glasses`와 `/api/agent-a-config` 라우터, L5 동의 후 촬영 흐름은 통합 대기였다. Herdr로 lead에 완료 범위와 세븐일레븐 오독 사례를 전달하고 다음 공용 작업 배정을 요청했다.
 
@@ -62,7 +75,7 @@ WS5가 저장한 TMAP 보행자 응답 `runtime/ws5_option0.json`을 `tmap.parse
 
 **대체 배경지도 주소는 OpenFreeMap 공식 배포 자료에서 확인했다.** 공식 가이드의 Liberty 스타일 → 벡터 소스 → TileJSON의 `tiles[0]` 순으로 찾았다. 점검 당시 템플릿은 `https://tiles.openfreemap.org/planet/20261122_124456_pt/{z}/{x}/{y}.pbf`였고, 강남구 타일의 HTTP 200과 `application/vnd.mapbox-vector-tile` 응답을 확인했다. 재현 도구는 실행할 때 TileJSON에서 현재 버전을 읽는다. [공식 시작 가이드](https://openfreemap.org/quick_start/) · [스타일](https://tiles.openfreemap.org/styles/liberty) · [벡터 TileJSON](https://tiles.openfreemap.org/planet)
 
-실제 TMAP 408m 경로의 13개 점을 GPX 트랙으로 변환했다. `aix check /tmp/ws1-i5/map` 진단 0건, `aix preview /tmp/ws1-i5/map`에서 네 개 타일 HTTP 200과 검정·녹색 지도 위 밝은 경로선·양 끝점을 확인했다. 화면 하단에 “TMAP 경로 재생”과 배경지도 출처를 표시했다. 라이브 경로 좌표 전달은 lead가 G1–G4 우선으로 보류해, 이 화면은 저장 경로 재생용 시험 프로젝트에만 들어간다. [경로 화면 원본](../../glasses/tests/hud-shots/route.png) · [lead 결정](../CHANGE_REQUESTS.md)
+실제 TMAP 408m 경로의 13개 점을 GPX 트랙으로 변환했다. `aix check /tmp/ws1-i5/map` 진단 0건, `aix preview /tmp/ws1-i5/map`에서 네 개 타일 HTTP 200과 검정·녹색 지도 위 밝은 경로선·양 끝점을 확인했다. 화면 하단에 “TMAP 경로 재생”과 배경지도 출처를 표시했다. 이 시점에는 저장 경로 재생용 시험 프로젝트로 확인했다. 이후 WS5 경로 API를 연결해 야외 시험용 동결본에 반영했다. [경로 화면 원본](../../glasses/tests/hud-shots/route.png) · [lead 결정](../CHANGE_REQUESTS.md)
 
 ## 공용 :8000 · WS2 실라우터 인계
 
