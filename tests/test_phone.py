@@ -440,24 +440,34 @@ def test_fake_mode_never_dials_but_bridges(client, env):
     assert env.agents.left == ["agent-b-1"] and env.created == []
 
 
-def test_barge_in_while_carrier_still_playing_burst(client, env):
-    """Agora는 TTS를 실시간보다 빨리 준다: 보낸 지 450ms가 지났어도 통신사가 아직 재생 중이면 끊는다."""
+def test_burst_is_paced_and_barge_in_clears_our_queue(client, env):
+    """Agora는 TTS를 실시간보다 빨리 준다: 통신사에는 1초 분량만 앞서 보내고 나머지는 우리 쪽에 둔다. 끼어들면 둘 다 비운다."""
     env.manager.agent_frames = 300                       # 3초 분량이 한꺼번에 온다
     call_id, token = placed(client)
     with client.websocket_connect("/ws/phone") as ws:
         ws.send_text(start_event(call_id, token))
-        for _ in range(150):
+        t0 = time.monotonic()
+        for _ in range(50):                              # 처음 1초 분량은 바로 온다
             assert json.loads(ws.receive_text())["event"] == "media"
+        fast = time.monotonic() - t0
+        for _ in range(25):                              # 그다음 0.5초 분량은 실시간 속도로
+            assert json.loads(ws.receive_text())["event"] == "media"
+        paced = time.monotonic() - t0 - fast
+        assert fast < 0.3 and 0.35 < paced < 1.0
         assert wait_for(lambda: env.agents.spoken)
-        time.sleep(0.7)                                  # 마지막 송신 뒤 450ms 초과, 재생은 2초 넘게 남음
         for _ in range(12):
             ws.send_text(json.dumps({"event": "media", "media": {"track": "inbound", "payload": LOUD}}))
-        assert json.loads(ws.receive_text()) == {"event": "clear"}
-        time.sleep(0.6)                                  # clear 뒤에는 재생할 게 없다 → 다시 끊지 않는다
+        events = []
+        while "clear" not in events:
+            events.append(json.loads(ws.receive_text())["event"])
+        time.sleep(0.6)                                  # clear 뒤에는 남은 음성이 없다 → 더 오지 않고, 다시 끊지도 않는다
         for _ in range(12):
             ws.send_text(json.dumps({"event": "media", "media": {"track": "inbound", "payload": LOUD}}))
         ws.send_text(json.dumps({"event": "stop"}))
+        assert wait_for(lambda: env.manager.closed == [1])
     assert env.manager.bridge.cleared == 1
+    end = [json.loads(l) for l in (env.logs / "DEMO-001.jsonl").read_text().splitlines() if "phone_stream_end" in l][-1]
+    assert end["frames_out"] < 110 and end["backlog_max_s"] <= 1.05 and end["held_max_s"] >= 1.5
 
 
 def test_summary_for_wearer_is_factual(env):
