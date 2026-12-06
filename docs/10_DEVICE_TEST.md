@@ -71,6 +71,7 @@ aix install glasses/seoul-guide.aix
 - 레시피 앱 실행 → 시작 → **"도와줘"** (한국어 설정 A2가 들어간 빌드면 한국어 답, 아직이면 영어 인사만 확인 = WHIP 연결 확인).
 - 확인: 레시피 서버 로그 `agent.started`, FastAPI `/api/state`의 `agent_a.id`, 말 끊기·소리 크기·지연(체감 초).
 - 같은 세션에서 **사진 찍기**로 훈련용 표지(CU) 한 장 → 서버 `runtime/photos/` 또는 레시피 로그 (G2 미리보기).
+- **추가 항목 (ws1 A6·A7, lead 시작 신호 후)**: 통화 4상태·역질의 HUD 줄·한국어 인사 자막, bridge 예비 음성 → [`docs/notes/WS1.md` · 기기 10분 대본 §4 추가 항목](notes/WS1.md#기기-10분-대본-4-추가-항목--lead-시작-신호-후). 빌드는 `glasses/sight-sos-a6-a7.aix` (Hi Rokid 동기화용 `seoul-guide.aix`와 구분).
 
 ## 5. 반납 전 (8:00–10:00)
 
