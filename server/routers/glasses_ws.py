@@ -1,0 +1,188 @@
+"""WS /ws/glasses?token=<GLASSES_TOKEN> — 안경 제어 채널 (+ 예비 오디오). docs/03_CONTRACTS.md §5.
+
+- 텍스트(JSON) → core.flow.on_glasses_message. 서버 → 안경 메시지는 core.hub가 이 소켓으로 보낸다.
+- 바이너리(PCM16LE mono 16kHz)는 GLASSES_AUDIO=bridge일 때만 Agora 채널 sos-glasses로 중계한다.
+  기본(whip)에서는 안경이 Agora에 직접 붙으므로 여기로는 제어 메시지만 오간다.
+- 반이중: 에이전트 음성을 내보내는 동안과 그 뒤 300ms는 마이크 프레임을 버린다 (안경 스피커 → 마이크 되먹임 방지).
+- 연결이 끊겨도 브리지는 닫지 않고 다음 연결에서 재사용한다.
+"""
+import asyncio
+import hmac
+import json
+import logging
+import math
+import struct
+import time
+
+from fastapi import APIRouter, WebSocket, WebSocketDisconnect
+
+from server.bridge import manager
+from server.config import settings
+from server.core import flow, hub
+from server.core.state import state
+
+router = APIRouter()
+log = logging.getLogger("sightsos.glasses_ws")
+
+CHUNK_BYTES = 3200        # 안경으로 보내는 단위: 약 100ms
+FLUSH_AFTER_S = 0.06      # 발화 끝의 자투리를 이만큼 기다렸다가 내보낸다
+HALF_DUPLEX_TAIL_S = 0.3
+PING_EVERY_S = 15.0
+MAX_TEXT = 4096
+MAX_MIC_FRAME = 32000     # 1초. 계약은 100–250ms 단위
+
+_current: "GlassesSession | None" = None
+
+
+def _tone(seconds: float = 1.0, hz: float = 440.0, amp: int = 6000) -> bytes:
+    n = int(16000 * seconds)
+    return struct.pack(f"<{n}h", *(int(amp * math.sin(2 * math.pi * hz * i / 16000)) for i in range(n)))
+
+
+class GlassesSession:
+    def __init__(self, ws: WebSocket):
+        self.ws = ws
+        self.send_lock = asyncio.Lock()
+        self.bridge = None
+        self.tasks: list[asyncio.Task] = []
+        self.mute_until = 0.0          # 이 시각 전의 마이크 프레임은 버린다 (반이중)
+        self.mic_frames = self.mic_dropped = self.agent_chunks = 0
+
+    # 전송은 락으로 직렬화 (hub·펌프·핑이 같은 소켓에 쓴다)
+    async def send_json(self, msg: dict) -> None:
+        async with self.send_lock:
+            await self.ws.send_text(json.dumps(msg, ensure_ascii=False))
+
+    async def send_bytes(self, data: bytes) -> None:
+        async with self.send_lock:
+            await self.ws.send_bytes(data)
+
+    def spawn(self, coro) -> None:
+        task = asyncio.create_task(coro)
+        self.tasks.append(task)
+        task.add_done_callback(_log_task_error)
+
+    async def send_agent_audio(self, pcm: bytes) -> None:
+        now = time.monotonic()
+        self.mute_until = max(self.mute_until - HALF_DUPLEX_TAIL_S, now) + len(pcm) / 32000 + HALF_DUPLEX_TAIL_S
+        if await hub.send_glasses_audio(pcm):
+            self.agent_chunks += 1
+
+    # ── hello 뒤 ──
+    async def after_hello(self) -> None:
+        if settings.DEBUG_TONE:
+            pcm = _tone()
+            for i in range(0, len(pcm), CHUNK_BYTES):
+                await self.send_agent_audio(pcm[i:i + CHUNK_BYTES])
+        if settings.GLASSES_AUDIO != "bridge" or self.bridge is not None:
+            return
+        try:
+            bridge = await manager.ensure_glasses_bridge()
+        except Exception as e:
+            log.error("glasses bridge unavailable: %s", e)
+            await hub.hud(["음성 연결 실패", "버튼으로 SOS", ""], "warn")
+            return
+        bridge.clear_inbound()  # 연결이 없던 동안 쌓인 옛 음성은 버린다
+        self.bridge = bridge
+        self.spawn(self.pump())
+        log.info("glasses audio bridge attached")
+
+    async def pump(self) -> None:
+        """에이전트 A 음성(10ms 프레임) → 약 100ms씩 모아 안경으로."""
+        buf = bytearray()
+        while True:
+            try:
+                frame = await asyncio.wait_for(self.bridge.recv_pcm16(), FLUSH_AFTER_S if buf else None)
+            except asyncio.TimeoutError:
+                await self.send_agent_audio(bytes(buf))
+                buf.clear()
+                continue
+            buf.extend(frame)
+            while len(buf) >= CHUNK_BYTES:
+                await self.send_agent_audio(bytes(buf[:CHUNK_BYTES]))
+                del buf[:CHUNK_BYTES]
+
+    def on_mic(self, pcm: bytes) -> None:
+        if self.bridge is None or len(pcm) > MAX_MIC_FRAME:
+            return
+        if time.monotonic() < self.mute_until:
+            self.mic_dropped += 1
+            return
+        self.mic_frames += 1
+        self.bridge.push_pcm16(pcm[:len(pcm) & ~1])
+
+    async def ping_loop(self) -> None:
+        while True:
+            await asyncio.sleep(PING_EVERY_S)
+            await self.send_json({"type": "ping"})
+
+    async def close(self) -> None:
+        for t in self.tasks:
+            t.cancel()
+        await asyncio.gather(*self.tasks, return_exceptions=True)
+
+
+def _log_task_error(task: asyncio.Task) -> None:
+    if not task.cancelled() and task.exception() and not isinstance(task.exception(), (WebSocketDisconnect, RuntimeError)):
+        log.error("glasses task failed: %r", task.exception())
+
+
+def _token_ok(token: str | None) -> bool:
+    if not settings.GLASSES_TOKEN:
+        return True  # 다른 창구(diag·agent-a/register)와 같은 규칙: 토큰을 안 정한 개발 환경은 통과
+    return bool(token) and hmac.compare_digest(token.encode(), settings.GLASSES_TOKEN.encode())
+
+
+@router.websocket("/ws/glasses")
+async def glasses_ws(ws: WebSocket, token: str | None = None) -> None:
+    global _current
+    if not _token_ok(token):
+        await ws.close(code=1008)
+        return
+    await ws.accept()
+    sess = GlassesSession(ws)
+    prev, _current = _current, sess
+    if prev is not None:  # 안경은 1대. 새 연결이 이긴다
+        log.info("glasses reconnected; closing previous socket")
+        try:
+            await prev.ws.close(code=1000)
+        except Exception:
+            pass
+    hub.register_glasses(sess.send_json, sess.send_bytes)
+    sess.spawn(sess.ping_loop())
+    try:
+        while True:
+            msg = await ws.receive()
+            if msg["type"] == "websocket.disconnect":
+                break
+            data = msg.get("bytes")
+            if data is not None:
+                sess.on_mic(data)
+                continue
+            text = msg.get("text")
+            if not text or len(text) > MAX_TEXT:
+                continue
+            try:
+                obj = json.loads(text)
+            except ValueError:
+                log.warning("glasses sent non-JSON text")
+                continue
+            if not isinstance(obj, dict):
+                continue
+            try:
+                await flow.on_glasses_message(obj)
+            except Exception:
+                log.exception("on_glasses_message failed type=%s", obj.get("type"))
+            if obj.get("type") == "hello":
+                sess.spawn(sess.after_hello())  # 브리지 접속이 제어 메시지를 막지 않게 뒤에서
+    except (WebSocketDisconnect, RuntimeError):
+        pass
+    finally:
+        # 취소(서버 종료 등)로 빠져나올 때도 등록 해제가 되도록 await 없는 정리를 먼저 한다
+        if _current is sess:
+            _current = None
+            hub.unregister_glasses()
+            state.glasses_connected = False
+        log.info("glasses disconnected mic_frames=%d mic_dropped=%d agent_chunks=%d",
+                 sess.mic_frames, sess.mic_dropped, sess.agent_chunks)
+        await sess.close()
