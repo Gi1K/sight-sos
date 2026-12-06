@@ -1,5 +1,10 @@
 # SIGHT SOS 시연 런북
 
+> **발표 예비안 — 안경 배터리가 끝내 부족할 때** (실발신 없음, `.env`에 `PHONE_MODE=sim`·`AUTO_CALL=1` 확인. 실안경이 연결돼 있으면 가짜 안경은 4409로 거절되니 안경을 끈다)
+> 1. 서버 비우기(lead): `curl -s -X POST -H "X-Glasses-Token: $(grep ^GLASSES_TOKEN= .env | cut -d= -f2-)" http://127.0.0.1:8000/api/reset` — 설정을 바꿨을 때만 server 패널에서 `uv run uvicorn server.app:app --host 127.0.0.1 --port 8000` 재시작
+> 2. 상황판(HUD 미러·지도·A/B·통화 요약): 브라우저에서 `http://127.0.0.1:8000/demo?mode=record`
+> 3. 같은 흐름 재생: `uv run python scripts/e2e_fake.py --server http://127.0.0.1:8000` (SOS→CU 카드→5초 뒤 모의 통화→건물번호 역질의→출동 알림→목적지 변경→도착) · 손으로 진행하려면 `uv run python scripts/fake_glasses.py --server http://127.0.0.1:8000 --gps mock --photo cu` (키 s=SOS, p=촬영, q=종료)
+
 모든 명령은 저장소 루트에서 실행한다. 서버는 한 번에 안경 한 대와 인시던트 한 건을 다룬다. 운영자는 노트북에 상황판을 열고, 착용자와 테스트 폰 수신자는 각각 자신의 음성 채널을 사용한다.
 
 ## 14:10 야외 테스트 · 현장 한 장
