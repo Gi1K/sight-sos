@@ -199,3 +199,10 @@ uv run python scripts/smoke_call.py --mode bridge
 - 1.5초(기준): 3.17 / 2.85초, 고지문 전체.
 - → 평균 약 0.8초 빨라지고 잘림 없음. 적용함. speak 실패 재시도 간격은 1.5초 그대로(`OPENING_RETRY_S`). 실통화로는 아직 확인 안 함(추가 발신 금지 중) — 예상은 "받은 뒤 약 3.5초".
 - 덤: 8k 음질 받아쓰기가 0.5·1.5초 모두에서 "모의 **신고**"를 "신보/심보"로 4번 중 3번 틀림 — 대기 시간과 무관. 전화 음질에서 "신고" 발음이 덜 또렷할 수 있으니 수신자 귀로 확인 (ws3: 목소리·말 속도 참고).
+
+## 통화 녹음 (PHONE_RECORD_WAV=1, 시연 영상용)
+- 통신사 녹음(`Record:false`)은 그대로. `/ws/phone`을 지나는 음성만 `runtime/calls/<call_id>.wav`로 저장.
+- 스테레오 8kHz 16bit: 왼쪽 = 수신자(inbound, 도착 시각), 오른쪽 = B(outbound, 통신사 재생 예정 시각). 빈 구간은 무음. 말 끊기(`clear`) 때 아직 안 튼 B 음성은 잘라냄.
+- 통화가 끝나면 인시던트 로그에 `phone_recording_saved {call_id, path}`.
+- 스위치: `.env`의 `PHONE_RECORD_WAV=1` (settings에 항목이 없어 phone_call.record_enabled()가 settings → 셸 환경변수 → `.env` 그 한 줄 순서로 읽음). 기본 0. 통화 시작 때마다 읽지만 코드는 서버 재시작 뒤에 반영.
+- 확인: test_phone 46 passed (가짜 스트림). 실통화·공유 서버에서는 아직 확인 안 함.

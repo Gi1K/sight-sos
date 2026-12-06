@@ -284,6 +284,7 @@ async def _run_bridge(ws: WebSocket, rec: phone_call.CallRecord) -> None:
     abort = asyncio.Event()
     wake = asyncio.Event()
     bridge = None
+    recorder = phone_call.CallRecorder(rec.call_id) if phone_call.record_enabled() else None
     try:
         task = rec.prepare_task
         if task is not None and not task.done():      # 받자마자 Stream이 열렸다 — 준비가 끝나길 잠깐 기다린다
@@ -347,6 +348,8 @@ async def _run_bridge(ws: WebSocket, rec: phone_call.CallRecord) -> None:
             if s["first_out_s"] is None:
                 s["first_out_s"] = round(time.monotonic() - t0, 2)
             sent = time.monotonic()
+            if recorder is not None:      # 통신사가 실제로 틀 시각에 맞춰 적는다
+                recorder.write(1, max(sent, s["play_until"]) - t0, frame)
             s["play_until"] = max(sent, s["play_until"]) + 0.02
             s["backlog_max"] = max(s["backlog_max"], s["play_until"] - sent)
 
@@ -383,6 +386,8 @@ async def _run_bridge(ws: WebSocket, rec: phone_call.CallRecord) -> None:
             if not ulaw:
                 continue
             s["in"] += 1
+            if recorder is not None:
+                recorder.write(0, time.monotonic() - t0, ulaw)
             if not s["opened"]:   # 고지 전에는 상대 음성을 B에게 넘기지 않는다 (B가 고지보다 먼저 답하지 않게)
                 continue
             pcm, up = codecs.ulaw8k_to_pcm16k(ulaw, up)
@@ -394,6 +399,8 @@ async def _run_bridge(ws: WebSocket, rec: phone_call.CallRecord) -> None:
                 await ws.send_text(json.dumps({"event": "clear"}))
                 bridge.clear_inbound()
                 out.clear()
+                if recorder is not None:
+                    recorder.cut(1, now - t0)
                 flags["priming"] = True
                 s["play_until"] = 0.0
                 s["mute_until"] = now + BARGE_MUTE_S
@@ -411,6 +418,12 @@ async def _run_bridge(ws: WebSocket, rec: phone_call.CallRecord) -> None:
             await manager.close_phone_bridge(rec.seq)
         except Exception:
             log.exception("close_phone_bridge failed")
+        if recorder is not None:
+            try:
+                path = await asyncio.to_thread(recorder.save)
+                flow.incident_log("phone_recording_saved", call_id=rec.call_id, path=path)
+            except Exception:
+                log.exception("call recording save failed")
         await _save_history(agents, rec)
         await phone_call.finish(rec)
         await _close(ws)

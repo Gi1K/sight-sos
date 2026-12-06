@@ -585,3 +585,57 @@ def test_sim_stream_ends_as_completed_normal_clearing(client, env, monkeypatch):
         ws.send_text(json.dumps({"event": "stop"}))
         assert wait_for(lambda: state.incident.call.status == "completed")
     assert state.incident.call.hangup_cause == "normal_clearing"
+
+
+def test_recording_is_off_by_default(client, env, monkeypatch, tmp_path):
+    monkeypatch.delenv("PHONE_RECORD_WAV", raising=False)
+    monkeypatch.setattr(phone_call, "record_enabled", lambda: False)
+    monkeypatch.setattr(phone_call, "RECORD_DIR", tmp_path / "calls")
+    call_id, token = placed(client)
+    with client.websocket_connect("/ws/phone") as ws:
+        ws.send_text(start_event(call_id, token))
+        ws.receive_text()
+        ws.send_text(json.dumps({"event": "stop"}))
+        assert wait_for(lambda: env.manager.closed == [1])
+    assert not (tmp_path / "calls").exists()
+    assert "phone_recording_saved" not in (env.logs / "DEMO-001.jsonl").read_text()
+
+
+def test_record_flag_reads_env(env, monkeypatch):
+    monkeypatch.setenv("PHONE_RECORD_WAV", "1")
+    assert phone_call.record_enabled() is True
+    monkeypatch.setenv("PHONE_RECORD_WAV", "0")
+    assert phone_call.record_enabled() is False
+
+
+def test_recording_saves_stereo_wav_and_logs_path(client, env, monkeypatch, tmp_path):
+    import wave
+    monkeypatch.setenv("PHONE_RECORD_WAV", "1")
+    monkeypatch.setattr(phone_call, "RECORD_DIR", tmp_path / "calls")
+    call_id, token = placed(client)
+    with client.websocket_connect("/ws/phone") as ws:
+        ws.send_text(start_event(call_id, token))
+        for _ in range(20):
+            ws.receive_text()                                   # B → 전화 (오른쪽)
+        assert wait_for(lambda: env.agents.spoken)
+        for _ in range(10):
+            ws.send_text(json.dumps({"event": "media", "media": {"track": "inbound", "payload": QUIET}}))
+        ws.send_text(json.dumps({"event": "stop"}))
+        assert wait_for(lambda: env.manager.closed == [1])
+    path = tmp_path / "calls" / f"{call_id}.wav"
+    assert wait_for(path.exists)
+    with wave.open(str(path), "rb") as w:
+        assert (w.getnchannels(), w.getsampwidth(), w.getframerate()) == (2, 2, 8000)
+        assert w.getnframes() >= 20 * 160                       # 두 채널 길이가 같게 무음으로 맞춰짐
+    assert wait_for(lambda: "phone_recording_saved" in (env.logs / "DEMO-001.jsonl").read_text())
+    assert str(path) in (env.logs / "DEMO-001.jsonl").read_text()
+
+
+def test_recorder_pads_silence_to_keep_time_axis():
+    r = phone_call.CallRecorder("CA1")
+    r.write(1, 0.0, b"\xff" * 160)
+    r.write(0, 1.0, b"\xff" * 160)             # 수신자는 1초 뒤에 말함 → 왼쪽 앞 1초는 무음
+    assert len(r.ch[0]) == 16000 + 320 and len(r.ch[1]) == 320
+    r.write(1, 0.5, b"\xff" * 160)
+    r.cut(1, 0.5)                              # 말 끊기: 0.5초 뒤 B 음성은 버려짐
+    assert len(r.ch[1]) == 8000

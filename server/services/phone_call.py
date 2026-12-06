@@ -458,3 +458,71 @@ def summary_for_wearer(status: str, duration_s: int | None = None, told: bool | 
     if status in ("failed", "canceled", "rejected"):
         return "The drill call couldn't be connected." if en else "모의 신고 전화가 연결되지 않았어요."
     return None
+
+
+# ── 통화 녹음 (시연 영상용, PHONE_RECORD_WAV=1) ─────────────────────────────────────────────────────────
+# 통신사 녹음(Record)은 끈 채로 둔다. /ws/phone 을 지나는 음성만 runtime/calls/<call_id>.wav 로 남긴다.
+# 스테레오 8kHz 16bit: 왼쪽 = 수신자(inbound), 오른쪽 = 에이전트 B(outbound). 빈 구간은 무음으로 채워 시간축을 맞춘다.
+RECORD_DIR: "object | None" = None     # 테스트에서 바꾼다. None이면 runtime/calls
+RECORD_GAP_S = 0.1                     # 이보다 벌어지면 무음을 채운다 (작은 지터는 이어 붙인다)
+
+
+def record_enabled() -> bool:
+    """settings → 셸 환경변수 → .env 의 PHONE_RECORD_WAV 줄. 기본 꺼짐. (config.py에 항목이 없어도 .env만으로 켜지게)"""
+    v = getattr(settings, "PHONE_RECORD_WAV", None)
+    if v is None:
+        v = os.environ.get("PHONE_RECORD_WAV")
+    if v is None:
+        try:
+            from server.config import ROOT
+            for line in (ROOT / ".env").read_text(encoding="utf-8").splitlines():
+                k, sep, val = line.partition("=")
+                if sep and k.strip() == "PHONE_RECORD_WAV":
+                    v = val.split("#")[0].strip().strip("'\"")
+        except OSError:
+            v = None
+    return str(v or "0").strip().lower() in ("1", "true", "yes", "on")
+
+
+class CallRecorder:
+    """채널별 PCM16 8k 버퍼. write(채널, 통화 시작부터의 초, μ-law)."""
+
+    def __init__(self, call_id: str):
+        self.call_id = call_id
+        self.ch = [bytearray(), bytearray()]     # 0 = 수신자, 1 = B
+
+    def write(self, channel: int, at_s: float, ulaw: bytes) -> None:
+        import audioop
+        buf = self.ch[channel]
+        pos = int(max(0.0, at_s) * 8000) * 2
+        if pos - len(buf) > RECORD_GAP_S * 16000:
+            buf.extend(bytes(pos - len(buf)))
+        buf.extend(audioop.ulaw2lin(ulaw, 2))
+
+    def cut(self, channel: int, at_s: float) -> None:
+        """말 끊기(clear): 통신사가 버린, 아직 재생되지 않은 부분을 지운다."""
+        del self.ch[channel][int(max(0.0, at_s) * 8000) * 2:]
+
+    def save(self) -> str | None:
+        import audioop
+        import wave
+        from pathlib import Path
+        n = max(len(self.ch[0]), len(self.ch[1]))
+        if n == 0:
+            return None
+        if RECORD_DIR is None:
+            from server.config import ROOT
+            folder = ROOT / "runtime" / "calls"
+        else:
+            folder = Path(RECORD_DIR)
+        folder.mkdir(parents=True, exist_ok=True)
+        left, right = (bytes(c) + bytes(n - len(c)) for c in self.ch)
+        stereo = audioop.add(audioop.tostereo(left, 2, 1, 0), audioop.tostereo(right, 2, 0, 1), 2)
+        safe = "".join(c if c.isalnum() or c in "-_" else "_" for c in self.call_id)[:80] or "call"
+        path = folder / f"{safe}.wav"
+        with wave.open(str(path), "wb") as w:
+            w.setnchannels(2)
+            w.setsampwidth(2)
+            w.setframerate(8000)
+            w.writeframes(stereo)
+        return str(path)
