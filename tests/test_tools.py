@@ -326,3 +326,17 @@ def test_start_navigation_keeps_place_id(monkeypatch):
     assert r2.json()["ok"] is True
     assert r3.json()["ok"] is False
     assert seen == ["f_be5ce8e4", None]
+
+
+def test_start_agent_b_browser_mode_greets_with_disclaimer(monkeypatch):
+    sent = {}
+
+    async def fake_rest(method, path, channel, uid, body=None):
+        sent.update(body=body)
+        return {"agent_id": "AGB2"}
+
+    monkeypatch.setattr(aa, "_rest", fake_rest)
+    monkeypatch.setattr(aa, "convoai_token", lambda ch, uid: "tok")
+    monkeypatch.setattr(settings, "PHONE_MODE", "browser")
+    asyncio.run(aa.start_agent_b(_incident(seq=5)))
+    assert sent["body"]["properties"]["llm"]["greeting_message"].startswith("안녕하세요. 해커톤 모의 신고입니다. 실제 긴급상황이 아닙니다.")
