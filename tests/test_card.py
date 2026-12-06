@@ -138,6 +138,20 @@ def test_unmatched_store_does_not_remove_separately_read_evidence_number():
     assert card.official_registry_match is None
 
 
+@pytest.mark.parametrize("summary,fix,ko,en", [
+    ("판독 불가", FIX, "사진 속 글자가 잘 안 보여서 위치 정보로 계속 확인할게요.",
+     "The text in the photo is hard to read. I'll go on with your location."),
+    ("판독 불가", None, "사진 속 글자가 잘 안 보여요.", "The text in the photo is hard to read."),
+    ("판독 실패", FIX, "사진은 받았는데 글자를 확인하지 못했어요.",
+     "I got the photo, but I couldn't check the text."),
+])
+def test_wearer_unreadable_photo_message_uses_only_known_context(summary, fix, ko, en):
+    obs = _fixture("covered").model_copy(update={"summary": summary})
+    card = apply_observation(_card(), obs, fix, FACILITIES)
+    assert card_summary_for_wearer(card, "ko") == ko
+    assert card_summary_for_wearer(card, "en") == en
+
+
 def test_captured_at_controls_newest_observation_and_history():
     card = _card()
     for i in [1, 6, 5, 4, 3, 2]:

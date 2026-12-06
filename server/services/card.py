@@ -240,7 +240,12 @@ def card_summary_for_wearer(card: SituationCard, lang: str) -> str:
         return "The photo is pending." if en else "사진을 기다리고 있어요."
     observed = sanitize(" ".join(item.text for item in obs.texts[:5] if item.confidence != "low"))
     if not obs.readable or not observed:
-        return "I couldn't read the sign in the photo." if en else "사진에서 표지를 읽지 못했어요."
+        if obs.summary == "판독 실패":
+            return "I got the photo, but I couldn't check the text." if en else "사진은 받았는데 글자를 확인하지 못했어요."
+        if card.location is not None:
+            return ("The text in the photo is hard to read. I'll go on with your location."
+                    if en else "사진 속 글자가 잘 안 보여서 위치 정보로 계속 확인할게요.")
+        return "The text in the photo is hard to read." if en else "사진 속 글자가 잘 안 보여요."
     summary = f"I could read ‘{observed}’ in the photo." if en else f"사진에서 ‘{observed}’ 글자가 보였어요."
     if card.official_registry_match is not None:
         summary += " It matches the official safe place registry." if en else " 공식 안심지킴이집 목록과 일치해요."
