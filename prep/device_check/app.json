@@ -1,5 +1,14 @@
 {
-  "pages": ["pages/check/index"],
-  "permissions": ["INTERNET", "GEOLOCATION", "CAMERA", "RECORD_AUDIO"],
+  "agentName": "SOS Check",
+  "agentDesc": "SIGHT SOS 기기 자가진단: 네트워크·웹소켓·GPS·카메라·업로드·권한·키 코드를 검사해 서버에 보고합니다.",
+  "pages": [
+    "pages/check/index"
+  ],
+  "permissions": [
+    "INTERNET",
+    "GEOLOCATION",
+    "CAMERA",
+    "RECORD_AUDIO"
+  ],
   "lifetime": "scene"
 }
