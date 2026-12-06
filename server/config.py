@@ -58,7 +58,10 @@ class Settings(BaseSettings):
     EVIDENCE_ENABLED: bool = True
     AUTO_CALL: bool = False          # 1이면 SOS 뒤 카운트다운 후 자동 테스트 신고 (취소 가능)
     AUTO_CALL_DELAY_S: int = 10
-    NAV_VOICE: bool = True           # 0이면 길안내 음성 안내만 끔 (HUD는 그대로)
+    DISPATCH_RELAY: bool = False      # 1(야외 시연)이면 수신자가 출동을 말했을 때 착용자에게 전달
+    DISPATCH_SAY: str = "경찰이 출동한대요. 안심지킴이집으로 계속 갈게요."
+    NAV_VOICE: bool = True
+    NAV_MAX_ACCURACY_M: float = 80.0  # 이 정확도까지 정상 안내, ~150m는 HUD 유지+오차 표시(ws5)           # 0이면 길안내 음성 안내만 끔 (HUD는 그대로)
     DEMO_LANG: str = "ko"
     DEBUG_TONE: bool = False
 
@@ -94,7 +97,8 @@ class Settings(BaseSettings):
         return {"public_base_url": self.PUBLIC_BASE_URL, "vlm_model": self.VLM_MODEL, "gps_mode": self.GPS_MODE,
                 "glasses_audio": self.GLASSES_AUDIO, "phone_mode": self.PHONE_MODE, "nav_mode": self.NAV_MODE,
                 "evidence_enabled": self.EVIDENCE_ENABLED, "demo_lang": self.DEMO_LANG,
-                "auto_call": self.AUTO_CALL, "nav_voice": self.NAV_VOICE}
+                "auto_call": self.AUTO_CALL, "nav_voice": self.NAV_VOICE,
+                "dispatch_relay": self.DISPATCH_RELAY}
 
 
 settings = Settings()

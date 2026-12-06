@@ -73,6 +73,10 @@ class CallState(BaseModel):
     agent_b_id: str | None = None
     hangup_cause: str | None = None
     updated_at: int = 0
+    summary: list[str] = []                   # 통화 요약 3줄 (통화 중·종료 때 갱신)
+    dispatch_ack_at: int | None = None        # 수신자가 출동을 말한 시각 (DISPATCH_RELAY=1일 때만)
+    dispatch_note: str | None = None          # 수신자 말 (정제)
+    dispatch_source: Literal["agent_b", "transcript"] | None = None
 
 class NavUpdate(BaseModel):
     facility: Facility

@@ -52,6 +52,8 @@
 | `EVIDENCE_ENABLED` | `1`(기본, 역질의 = 핵심 기능) \| `0`(예비: 최신 카드 읽기만) |
 | `AUTO_CALL`, `AUTO_CALL_DELAY_S` | `1`이면 SOS 뒤 카운트다운(초) 후 허용 번호로 자동 테스트 신고, '취소'로 중단 (기본 `0`, `10`) |
 | `NAV_VOICE` | `1`(기본) 길안내 음성 안내 \| `0` 길안내 음성만 끔 (HUD는 그대로) |
+| `NAV_MAX_ACCURACY_M` | 기본 `80` — 이 GPS 정확도까지 정상 안내, 초과~150m는 HUD 1·2줄 유지+3줄 위치 오차, 150m 초과만 중단 (ws5) |
+| `DISPATCH_RELAY`, `DISPATCH_SAY` | `1`(야외 시연)이면 수신자가 실제로 출동을 말했을 때만 착용자에게 `DISPATCH_SAY`(기본 '경찰이 출동한대요. 안심지킴이집으로 계속 갈게요.') + HUD 3번째 줄 '경찰 출동 중'. 기본 `0` = 출동 언급 금지 그대로 |
 | `DEMO_LANG` | `ko` \| `en` |
 | `DEBUG_TONE` | `1`이면 안경 `hello` 직후 1초 440Hz 톤 |
 
@@ -313,7 +315,9 @@ def card_view(incident_id: str, latest: bool = False) -> dict    # B 도구용: 
 async def request_evidence(incident_id: str, kind: str) -> dict  # 역질의 (핵심)
 async def answer_evidence_request(consent: bool) -> dict         # 역질의 (핵심)
 async def announce(text: str, priority: str = "APPEND") -> None  # 에이전트 A speak (512바이트로 자름)
-async def tell_agent_b(incident_id: str, text: str) -> None      # 새 관측을 B가 말하게 (speak)
+async def tell_agent_b(incident_id: str, text: str) -> bool      # 새 관측을 B가 말하게 (speak 성공 여부)
+async def report_dispatch(incident_id: str, note: str | None, source: str = "agent_b") -> dict  # B 도구 reportDispatch (DISPATCH_RELAY)
+async def cancel_auto_call() -> dict                              # A 도구 cancelAutoCall (AUTO_CALL)
 def status_summary() -> dict
 def current_gps() -> GpsFix | None
 ```

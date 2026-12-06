@@ -6,6 +6,7 @@ L4 흐름(SOS·사진·전화)과 L5 역질의는 lead, 길안내 함수(start_n
 import asyncio
 import json
 import logging
+import re
 import uuid
 from dataclasses import dataclass, field
 
@@ -500,6 +501,101 @@ def _call_summary(inc: Incident, status: str) -> str | None:
         return None
 
 
+# ───────────── 통화 요약·출동 전달 (사람 요청 14:1x, DISPATCH_RELAY) ─────────────
+CALL_WATCH_S = 3.0
+_DISPATCH_RE = re.compile(r"출동|보내\s?드릴|보낼게|보내겠|가겠습니다|가고\s?있|갈게요|가는\s?중")
+_DISPATCH_NEG = re.compile(r"못\s|못해|안\s?돼|어렵|없어요|안\s?가|불가")
+_last_turns: dict[str, int] = {}
+
+
+async def _b_history(inc: Incident) -> list[dict]:
+    if not inc.call.agent_b_id:
+        return []
+    try:
+        from server.services import agora_agents
+        hist = getattr(agora_agents, "history", None)
+        if hist is None:
+            return []
+        async with asyncio.timeout(2.0):
+            turns = await hist(inc.call.agent_b_id)
+        return [t for t in turns if isinstance(t, dict)]
+    except Exception as e:
+        log.info("B history unavailable: %s", type(e).__name__)
+        return []
+
+
+def _dispatch_in(turns: list[dict]) -> str | None:
+    """수신자(role=user) 발화에서만 출동 표현을 찾는다. B 자신의 말·부정문은 제외."""
+    for t in turns:
+        text = t.get("content")
+        if t.get("role") != "user" or not isinstance(text, str):
+            continue
+        if _DISPATCH_RE.search(text) and not _DISPATCH_NEG.search(text):
+            return text
+    return None
+
+
+async def _refresh_call_summary(inc: Incident, turns: list[dict] | None = None) -> None:
+    if turns is None:
+        turns = await _b_history(inc)
+    if not turns:
+        return
+    try:
+        from server.services.call_summary import summarize_call
+        lines = summarize_call(turns, inc.call.dispatch_note, settings.DEMO_LANG)
+    except (ModuleNotFoundError, ImportError):
+        return
+    except Exception:
+        log.exception("summarize_call failed")
+        return
+    lines = [(_sanitize(l) or "") for l in (list(lines) + ["", "", ""])[:3]]
+    if lines != inc.call.summary:
+        inc.call.summary = lines
+        incident_log("call_summary", lines=lines)
+
+
+async def _call_watch(inc: Incident) -> None:
+    """통화 중 B history를 3초마다 읽어 요약 갱신 + (DISPATCH_RELAY) 수신자 출동 발화 감지."""
+    while state.incident is inc and inc.call.status == "in-progress":
+        turns = await _b_history(inc)
+        if turns and len(turns) != _last_turns.get(inc.incident_id):
+            _last_turns[inc.incident_id] = len(turns)
+            if settings.DISPATCH_RELAY and inc.call.dispatch_ack_at is None:
+                said = _dispatch_in(turns)
+                if said:
+                    await report_dispatch(inc.incident_id, said, source="transcript")
+            await _refresh_call_summary(inc, turns)
+        await asyncio.sleep(CALL_WATCH_S)
+
+
+async def report_dispatch(incident_id: str, note: str | None, source: str = "agent_b") -> dict:
+    """수신자가 출동을 말했다 → 한 번만 표시·A 안내·HUD 3번째 줄. DISPATCH_RELAY=0이면 아무것도 안 함."""
+    inc = state.incident
+    if not settings.DISPATCH_RELAY or not inc or inc.incident_id != incident_id:
+        return {"ok": False, "say": "네."}
+    if inc.call.dispatch_ack_at is not None:
+        return {"ok": True, "say": "네, 전달했어요."}
+    inc.call.dispatch_ack_at = now_ms()
+    inc.call.dispatch_note = _sanitize(note)
+    inc.call.dispatch_source = "transcript" if source == "transcript" else "agent_b"
+    _touch_card()
+    incident_log("dispatch_ack", source=inc.call.dispatch_source, note=inc.call.dispatch_note)
+    await _status_hud(inc, "Police on the way" if _en() else "경찰 출동 중", "info")
+    _spawn(announce(settings.DISPATCH_SAY), "dispatch_say")
+    return {"ok": True, "say": "네, 전달할게요."}
+
+
+def _call_one_liner(inc: Incident) -> str | None:
+    c = inc.call
+    if c.status == "none":
+        return None
+    if c.dispatch_ack_at:
+        return "Police said they're on the way." if _en() else "경찰이 출동한다고 했어요."
+    if c.summary and c.summary[0]:
+        return c.summary[0]
+    return {"in-progress": "통화 중이에요.", "completed": "신고 전화가 끝났어요."}.get(c.status)
+
+
 async def on_call_status(call_id: str, status: str, hangup_cause: str | None = None) -> None:
     inc = state.incident
     if not inc:
@@ -519,6 +615,8 @@ async def on_call_status(call_id: str, status: str, hangup_cause: str | None = N
     en = _en()
     if status == "in-progress":
         _call_started[inc.incident_id] = now_ms()
+        if inc.call.agent_b_id:
+            _spawn(_call_watch(inc), "call_watch")
         if inc.pending_question == "call_consent":  # 다른 경로(스모크 등)로 이미 걸렸으면 동의 질문은 끝난 것
             inc.pending_question = None
     if status == "ringing":
@@ -531,6 +629,7 @@ async def on_call_status(call_id: str, status: str, hangup_cause: str | None = N
         await _status_hud(inc, "Call failed" if en else "전화 연결 실패")
         await announce(_call_summary(inc, status) or ("The call couldn't be connected." if en else "전화 연결에 실패했어요."))
     elif status == "completed":
+        await _refresh_call_summary(inc)
         await _status_hud(inc, "Call ended" if en else "신고 전화 종료", "info")
         await announce(_call_summary(inc, status) or ("The test call has ended." if en else "신고 전화가 끝났어요."))
         # B history는 ws6 /ws/phone이 종료 때 인시던트 로그에 남기고 leave한다 (중복 저장 안 함)
@@ -1000,4 +1099,6 @@ def status_summary() -> dict:
         "destination": inc.nav.target.name if inc.nav.target else None,
         "pending_question": inc.pending_question,
         "auto_call": _auto_status(),
+        "call_summary": _call_one_liner(inc),
+        "dispatch": bool(inc.call.dispatch_ack_at),
     }

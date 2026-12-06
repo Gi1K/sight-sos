@@ -282,3 +282,49 @@ async def test_auto_call_off_keeps_consent_flow(env):
     inc = await flow.start_sos(None, "key")
     await _settle()
     assert flow._auto_status()["state"] is None and inc.pending_question is None
+
+
+async def test_dispatch_relay_only_from_callee_and_only_when_on(env, monkeypatch):
+    turns = [{"role": "assistant", "content": "경찰 출동은 제가 말할 수 없어요."},
+             {"role": "user", "content": "출동 못 해요"},
+             {"role": "user", "content": "네, 지금 순찰차 보낼게요"}]
+    assert flow._dispatch_in(turns[:2]) is None  # B 자신의 말·부정문 제외
+    assert flow._dispatch_in(turns) == "네, 지금 순찰차 보낼게요"
+
+    inc = await flow.start_sos(None, "key")
+    monkeypatch.setattr(settings, "DISPATCH_RELAY", False)
+    assert (await flow.report_dispatch(inc.incident_id, "출동할게요"))["ok"] is False
+    assert inc.call.dispatch_ack_at is None
+
+    monkeypatch.setattr(settings, "DISPATCH_RELAY", True)
+    r = await flow.report_dispatch(inc.incident_id, "출동할게요", source="agent_b")
+    await _settle()
+    assert r["ok"] and inc.call.dispatch_ack_at and inc.call.dispatch_source == "agent_b"
+    assert settings.DISPATCH_SAY in env.said
+    assert "경찰 출동 중" in env.huds[-1]
+    n = len(env.said)
+    await flow.report_dispatch(inc.incident_id, "또 출동", source="transcript")  # 한 번만
+    await _settle()
+    assert len(env.said) == n and inc.call.dispatch_source == "agent_b"
+    assert flow.status_summary()["dispatch"] is True
+
+
+async def test_call_watch_summarizes_and_detects(env, monkeypatch):
+    import server.services.agora_agents as aa
+    turns = [{"role": "assistant", "content": "해커톤 모의 신고입니다."},
+             {"role": "user", "content": "위치가 어디예요?"},
+             {"role": "assistant", "content": "테헤란로 88길 10 근처로 보여요."},
+             {"role": "user", "content": "알겠습니다 지금 출동할게요"}]
+
+    async def history(agent_id):
+        return turns
+
+    monkeypatch.setattr(aa, "history", history)
+    monkeypatch.setattr(settings, "DISPATCH_RELAY", True)
+    monkeypatch.setattr(flow, "CALL_WATCH_S", 0.01)
+    inc = await flow.start_sos(None, "key")
+    inc.call.agent_b_id = "b1"
+    await flow.on_call_status("c1", "in-progress")
+    await asyncio.sleep(0.1)
+    assert inc.call.dispatch_source == "transcript" and "출동" in inc.call.dispatch_note
+    await flow.on_call_status("c1", "completed")
