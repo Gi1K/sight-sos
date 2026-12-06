@@ -127,6 +127,26 @@ footer {margin-top:18px;border-top:1px solid var(--line);padding-top:12px;color:
   .agent-a > .agent-detail .note {font-size:1rem}
   .readout .big {margin-top:6px}
 }
+
+.turn-cue {display:inline-flex;align-items:center;gap:.5em;color:var(--accent);font-weight:650;font-variant-numeric:tabular-nums}
+.turn-cue svg {width:2.8em;height:2.8em;flex:none}
+.turn-cue[hidden],.dispatch[hidden],.call-summary[hidden] {display:none}
+.turn-cue.near svg {animation:turn-flash 1s step-end infinite}
+@keyframes turn-flash {0%,100% {opacity:1} 50% {opacity:0}}
+.hud-body .turn-cue {font:600 4.5cqw/1 sans-serif;margin-bottom:2cqw;color:#40ff5e}
+.dispatch {background:#0e2212;border-left:3px solid var(--accent);padding:10px 15px;margin:8px 0}
+.dispatch-label {display:inline-block;background:var(--accent);color:#061008;font-size:clamp(1.25rem,1.8vw,2rem);line-height:1.2;font-weight:700;padding:.12em .4em;border-radius:4px}
+.dispatch-meta {color:#b5d8ba;font-size:.9rem;margin-left:.5em}
+.dispatch blockquote {margin:6px 0 0;font-size:1.05rem;overflow-wrap:anywhere}.dispatch blockquote::before {content:"“"}.dispatch blockquote::after {content:"”"}
+.call-summary {margin-top:12px;border-top:1px solid var(--line);padding-top:8px}
+.call-summary h3 {font-size:1.1rem}.call-summary ul {padding-left:1.2em;margin:5px 0 0}
+.call-summary li {font-size:clamp(.95rem,1.1vw,1.2rem);overflow-wrap:anywhere}
+.record .rec-bottom .call-summary {margin-top:.4cqw;padding-top:.2cqw}
+.record .call-summary h3,.record .call-summary li,.record .dispatch blockquote {font-size:1cqw;line-height:1.25}
+.record .call-summary li {overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.record .dispatch {padding:.3cqw .55cqw;margin:.4cqw 0 0}.record .dispatch-label {font-size:1.8cqw}.record .dispatch-meta {font-size:.85cqw}
+.record #recA:has(.call-summary:not([hidden])) .speech-bubble p,.record #recB:has(.dispatch:not([hidden])) .speech-bubble p {font-size:1.24cqw;margin-top:.2cqw}
+@media(max-width:570px) {.turn-cue {font-size:.85rem}.turn-cue svg {width:2.15em;height:2.15em}.dispatch-meta {display:block;margin:.3em 0 0}}
 /* OBS 캔버스: 상단 960×756씩, 하단 전체 폭 324px (1920×1080 기준). */
 #recordCanvas {display:none}
 html.record,html.record body {background:#000;overflow:hidden}
@@ -192,6 +212,16 @@ html.record,html.record body {background:#000;overflow:hidden}
 <!-- WS5 MAP END: CSS -->
 </head>
 <body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<symbol id="turn-left" viewBox="0 0 48 48"><path d="M37 40V23H8 M20 11L8 23l12 12" fill="none" stroke="currentColor" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/></symbol>
+<symbol id="turn-right" viewBox="0 0 48 48"><path d="M11 40V23h29 M28 11l12 12-12 12" fill="none" stroke="currentColor" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/></symbol>
+<symbol id="turn-straight" viewBox="0 0 48 48"><path d="M24 41V7 M11 20L24 7l13 13" fill="none" stroke="currentColor" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/></symbol>
+<symbol id="turn-slight_left" viewBox="0 0 48 48"><path d="M36 41V31L12 7 M12 23V7h16" fill="none" stroke="currentColor" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/></symbol>
+<symbol id="turn-slight_right" viewBox="0 0 48 48"><path d="M12 41V31L36 7 M20 7h16v16" fill="none" stroke="currentColor" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/></symbol>
+<symbol id="turn-uturn" viewBox="0 0 48 48"><path d="M10 40V18a13 13 0 0 1 26 0v20 M26 28l10 10 10-10" fill="none" stroke="currentColor" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/></symbol>
+<symbol id="turn-crosswalk" viewBox="0 0 48 48"><path d="M24 25V5 M15 14l9-9 9 9 M10 30h28 M8 36h32 M6 42h36" fill="none" stroke="currentColor" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/></symbol>
+<symbol id="turn-arrive" viewBox="0 0 48 48"><path d="M9 42V7h30v20H9" fill="none" stroke="currentColor" stroke-width="3"/><path d="M9 7h10v10H9zm20 0h10v10H29zm-10 10h10v10H19z" fill="currentColor"/></symbol>
+</defs></svg>
 <main>
 <header>
   <div class="identity"><h1>SIGHT <b>SOS</b></h1><span class="drill">해커톤 모의 신고</span></div>
@@ -207,7 +237,7 @@ html.record,html.record body {background:#000;overflow:hidden}
   <section class="agent agent-a" aria-labelledby="wearer">
     <div class="agent-head"><span class="agent-id" aria-hidden="true">A</span><div><p class="agent-role">Agent A · Wearer</p><h2 id="wearer">착용자 안경</h2></div></div>
     <div class="readout lens" id="lens">
-      <div class="meta"><span class="kicker">안경 HUD</span><time id="hudTime"></time></div>
+      <div class="meta"><span class="kicker">안경 HUD</span><span class="turn-cue" id="hudTurn" hidden><svg viewBox="0 0 48 48" aria-hidden="true"><use></use></svg><span></span></span><time id="hudTime"></time></div>
       <p class="big" id="hud0">첫 HUD 대기</p><p id="hud1"></p><p id="hud2"></p>
     </div>
     <div class="speech-bubble empty" id="bubbleA"><span class="who">에이전트 A · 착용자 안경 발화</span><p id="captionA" aria-live="polite">발화 대기</p></div>
@@ -229,12 +259,19 @@ html.record,html.record body {background:#000;overflow:hidden}
 
   <section class="agent agent-b" aria-labelledby="responder">
     <div class="agent-head"><span class="agent-id" aria-hidden="true">B</span><div><p class="agent-role">Agent B · Responder</p><h2 id="responder">전화 상대</h2></div></div>
+    <div class="dispatch" id="dispatchAck" role="status" hidden>
+      <strong class="dispatch-label">경찰 출동 중</strong><span class="dispatch-meta">모의 신고 · <time id="dispatchTime"></time></span>
+      <blockquote id="dispatchNote" hidden></blockquote><small class="note" id="dispatchSource" hidden></small>
+    </div>
     <div class="readout" id="replyPanel">
       <div class="meta"><span class="kicker" id="replyStatus">B 답변 대기</span><time id="replyTime"></time></div>
       <p class="big reply" id="replyText">확인 요청 대기</p>
     </div>
     <div class="speech-bubble empty" id="bubbleB"><span class="who" id="whoB">에이전트 B · 전화 상대 발화</span><p id="captionB" aria-live="polite">발화 대기</p></div>
     <div class="agent-detail"><strong id="callStatus">○ 통화 전</strong><span class="note" id="callMode"></span><time class="note" id="callTime"></time><span class="note" id="agentB"></span></div>
+    <section class="call-summary" id="callSummary" aria-label="통화 요약" hidden>
+      <h3>통화 요약</h3><ul><li hidden></li><li hidden></li><li hidden></li></ul>
+    </section>
   </section>
 </div>
 
@@ -279,7 +316,7 @@ html.record,html.record body {background:#000;overflow:hidden}
     <div class="rec-top"><span>안경 HUD · <span id="recHudTime">수신 대기</span></span><time class="rec-clock" id="recClock"></time></div>
     <div class="hud-frame" id="recFrame"><div class="hud-replica">
       <div class="hud-head"><span class="hud-chip" id="recLevel">○ 대기</span><span class="hud-tag" id="recIncident">SIGHT SOS</span></div>
-      <div class="hud-divider"></div><div class="hud-body"><div class="hud-lines">
+      <div class="hud-divider"></div><div class="hud-body"><span class="turn-cue" id="recTurn" hidden><svg viewBox="0 0 48 48" aria-hidden="true"><use></use></svg><span></span></span><div class="hud-lines">
         <p id="rec0"></p><p id="rec1"></p><p id="rec2"></p>
       </div></div>
     </div></div>
@@ -458,8 +495,8 @@ function put(id, value) {
 const recordMode = document.documentElement.classList.contains("record");
 const input = new URLSearchParams(location.search).get("input");
 if (recordMode) {
-  el("recA").append(el("bubbleA"));
-  el("recB").append(el("bubbleB"));
+  el("recA").append(el("bubbleA"), el("callSummary"));
+  el("recB").append(el("bubbleB"), el("dispatchAck"));
   el("recExchange").append(document.querySelector(".exchange"));
   const kst = new Intl.DateTimeFormat("en-GB", {timeZone:"Asia/Seoul",hour12:false,hour:"2-digit",minute:"2-digit",second:"2-digit"});
   const tick = () => put("recClock", kst.format(Date.now()));
@@ -630,6 +667,36 @@ function recordHud(snapshot, modes) {
   el("recFrame").classList.toggle("warn",hud?.level === "warn");
   put("recSource", modes.join(" / "));
 }
+const turnLabels = new Map(Object.entries({left:"좌회전",right:"우회전",straight:"직진",uturn:"유턴",
+  slight_left:"왼쪽 사선",slight_right:"오른쪽 사선",crosswalk:"횡단보도",arrive:"도착"}));
+function showTurn(hud) {
+  const node = el(recordMode ? "recTurn" : "hudTurn");
+  const turn = hud?.turn;
+  const visible = hud?.level === "nav" && turnLabels.has(turn?.dir) && Number.isFinite(turn.dist_m) && turn.dist_m >= 0 && turn.dist_m <= 60;
+  node.hidden = !visible;
+  node.classList.toggle("near", visible && turn.dist_m <= 15);
+  if (!visible) return;
+  node.querySelector("use").setAttribute("href","#turn-" + turn.dir);
+  const distance = Math.round(turn.dist_m) + " m";
+  node.lastElementChild.textContent = distance;
+  node.setAttribute("aria-label",turnLabels.get(turn.dir) + " " + distance);
+}
+function showCallReport(call) {
+  const lines = Array.isArray(call?.summary) ? call.summary.filter(x=>typeof x === "string" && x.trim()).slice(0,3) : [];
+  el("callSummary").hidden = !lines.length;
+  for (const [n,item] of el("callSummary").querySelectorAll("li").entries()) {
+    const line = lines[n]?.trim() || "";
+    if (item.textContent !== line) item.textContent = line;
+    item.hidden = !line;
+  }
+  const stamp = at(call?.dispatch_ack_at);
+  el("dispatchAck").hidden = !stamp;
+  put("dispatchTime",stamp);
+  const note = stamp && typeof call.dispatch_note === "string" ? call.dispatch_note.trim() : "";
+  put("dispatchNote",note); el("dispatchNote").hidden = !note;
+  const source = stamp && ({agent_b:"에이전트 B 확인",transcript:"통화 자막 확인"}[call.dispatch_source] || "");
+  put("dispatchSource",source); el("dispatchSource").hidden = !source;
+}
 function render(s) {
   const i = s.incident, card = i?.card, visual = card?.visual, fix = card?.location || s.last_gps;
   const call = i?.call, cfg = s.settings || {};
@@ -641,6 +708,7 @@ function render(s) {
   if (cfg.phone_mode === "browser") modes.push("PSTN 발신 미완성");
   if (cfg.nav_mode === "static") modes.push("길 안내 미완성 · 직선거리만");
   put("modes", modes.join(" / "));
+  showCallReport(call); showTurn(s.hud);
   refreshSpeech(s);
   if (recordMode) {
     recordHud(s, modes);
