@@ -84,6 +84,7 @@
         });
         this.sightsos = createSightSos({ page: this, wx, config: configuration,
           onHud: hud => this.refreshMiniMap(hud),
+          onFix: fix => this.routeMap.follow(fix),
           makePlayer: () => createPcmPlayer(new AudioContext()),
         });
         void this.syncAudioMode();
@@ -323,7 +324,7 @@
       if (this.data.turnSize !== turnSize) this.setData({ turnSize });
       const reserve = hud?.turn ? 143 + turnSize : 205;
       const space = !this.pageHidden && !this.data.closing ? height - reserve : 0;
-      void this.routeMap.update(hud, width - 44, space);
+      void this.routeMap.update(hud, width - 44, space, this.sightsos?.lastFix);
     },
     readWindowInfo() {
       if (typeof window !== 'undefined' && window.innerWidth > 0 && window.innerHeight > 0) return;
@@ -761,11 +762,15 @@
       </view>
       <view ink:elif="{{hudKind !== 'standby' && hudKind !== 'countdown' && hudKind !== 'canceled' && (hud.main || hud.l2 || hud.l3)}}" class="block hud-{{hud.level}} {{hud.turn ? 'with-turn' : ''}}">
         <view ink:if="{{hud.level === 'nav' && miniMap}}" class="map-panel">
-          <map class="mini-map" style="height: {{miniMap.height}}px" tile-url="{{miniMap.tiles}}" latitude="{{miniMap.lat}}" longitude="{{miniMap.lng}}" zoom="{{miniMap.zoom}}" map-style="{{miniMap.style}}">
-            <template slot="overlays">
-              <map-gpx data="{{miniMap.gpx}}" stroke-color="#40ff5e" stroke-width="3" start-color="#40ff5e" end-color="#40ff5e" waypoint-color="#40ff5e" point-radius="3" label-visible="{{false}}"></map-gpx>
-            </template>
-          </map>
+          <view class="map-frame">
+            <map class="mini-map" style="height: {{miniMap.height}}px" tile-url="{{miniMap.tiles}}" latitude="{{miniMap.lat}}" longitude="{{miniMap.lng}}" zoom="{{miniMap.zoom}}" map-style="{{miniMap.style}}">
+              <template slot="overlays">
+                <map-gpx ink:if="{{miniMap.pastGpx}}" data="{{miniMap.pastGpx}}" stroke-color="#237b31" stroke-width="2" start-color="#237b31" end-color="#237b31" point-radius="2" label-visible="{{false}}"></map-gpx>
+                <map-gpx data="{{miniMap.gpx}}" stroke-color="#40ff5e" stroke-width="3" start-color="#40ff5e" end-color="#40ff5e" waypoint-color="#40ff5e" point-radius="3" label-visible="{{false}}"></map-gpx>
+              </template>
+            </map>
+            <view ink:if="{{miniMap.located}}" class="position-dot"></view>
+          </view>
           <text class="map-credit">OpenFreeMap · © OpenMapTiles · © OpenStreetMap</text>
         </view>
         <view class="guidance-row">
@@ -858,6 +863,8 @@
   .turn-distance { font-family: monospace; font-weight: 600; font-size: 20px; line-height: 24px; color: var(--g100); }
   .stroke-dim { background-color: var(--g24); }
   .map-panel { display: flex; flex-direction: column; margin-bottom: 3px; }
+  .map-frame { position: relative; }
+  .position-dot { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 13px; height: 13px; box-sizing: border-box; border: 2px solid #061607; border-radius: 7px; background-color: var(--g100); }
   .mini-map { width: 100%; border: 1px solid var(--g24); }
   .map-credit { font-size: 11px; line-height: 14px; color: var(--g72); text-align: right; }
   .hud-nav { padding-left: 10px; border-left: 1px solid var(--g72); }

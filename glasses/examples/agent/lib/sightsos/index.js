@@ -13,6 +13,7 @@ export function createSightSos({
   config,
   makePlayer,
   onHud = () => {},
+  onFix = () => {},
   channelFactory = createControlChannel,
   still = takeStill,
   upload = uploadPhoto,
@@ -165,6 +166,7 @@ export function createSightSos({
     backendURL: config.backendURL,
     token: config.glassesToken,
     onAudio: (buffer) => audio.receive(buffer),
+    onFix,
     onState: (link) => {
       if (link === 'closed') {
         page.modeRequest?.abort();
@@ -255,6 +257,9 @@ export function createSightSos({
     },
     cancelCapture: () => activeCapture?.abort(),
     sos: (source = 'key') => channel.sos(source),
+    get lastFix() {
+      return channel.lastFix;
+    },
     get connected() {
       return channel.connected;
     },

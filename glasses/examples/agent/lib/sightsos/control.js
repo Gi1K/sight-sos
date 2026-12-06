@@ -25,6 +25,7 @@ export function createControlChannel({
   appVersion = '0.1.0',
   onMessage = () => {},
   onAudio = () => {},
+  onFix = () => {},
   onState = () => {},
   log = () => {},
   WebSocketImpl = globalThis.WebSocket,
@@ -152,6 +153,7 @@ export function createControlChannel({
           // The glasses can report (0, 0) with 1 m accuracy before the first fix.
           // Clear the cached fix so reconnect cannot replay an obsolete position.
           fix = null;
+          onFix(fix);
           return;
         }
         fix = {
@@ -160,6 +162,7 @@ export function createControlChannel({
           accuracy_m: c.accuracy,
           ts: pos.timestamp || now(),
         };
+        onFix(fix);
       },
       (err) => log('gps error', err && err.code),
       { enableHighAccuracy: true, timeout: 15000, maximumAge: 2000 },
