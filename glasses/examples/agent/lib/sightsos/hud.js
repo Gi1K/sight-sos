@@ -6,7 +6,11 @@ export const HUD_MAX_CHARS = 16;
 const LEVELS = new Set(['info', 'warn', 'nav']);
 
 export function clipLine(text, max = HUD_MAX_CHARS) {
-  const chars = Array.from(String(text == null ? '' : text).replace(/\s+/g, ' ').trim());
+  const chars = Array.from(
+    String(text == null ? '' : text)
+      .replace(/\s+/g, ' ')
+      .trim(),
+  );
   return chars.length <= max ? chars.join('') : `${chars.slice(0, max - 1).join('')}…`;
 }
 

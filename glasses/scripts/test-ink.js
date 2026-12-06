@@ -34,6 +34,19 @@ async function collect(directory, prefix = '') {
   }
 }
 await collect(path.join(root, 'examples/agent'));
+// Render a server HUD in the reference-sized view without connecting to a real incident.
+const navPreview = {
+  'configuration.js':
+    "export default { backendURL: 'http://127.0.0.1:8000', glassesToken: 'preview', authorization: () => '' };",
+  'lib/sightsos/control.js': `
+    export function wsUrlFor() { return ''; }
+    export function createControlChannel({onState, onMessage}) {
+      return { start() {
+        onState('open');
+        onMessage({type:'hud', level:'nav', lines:['50m 후 우회전','삼성로 방향','남은 408m · 통화 중']});
+      }, stop() {} };
+    }`,
+};
 const probe = `
 import { createAgoraVoiceSession } from '../../lib/agora-aiui/voice.js';
 export default {
@@ -80,7 +93,8 @@ const views = [];
 for (const [id,width,height,themeName] of [['color',448,170,'yodaos-sprite-color'],['green',448,170,'yodaos-sprite-greenonly'],['large',480,352,'yodaos-sprite-color']]) {
   const view = await createInkView({ canvas: document.getElementById(id), width, height, themeName,
     scriptExecution: { timeoutMs: 10000 } });
-  const bundle = id === 'green' ? {...files, 'lib/agora-aiui/voice.js': ${JSON.stringify(localCallTransport)}} : files;
+  const bundle = id === 'green' ? {...files, 'lib/agora-aiui/voice.js': ${JSON.stringify(localCallTransport)}} :
+    id === 'large' ? {...files, 'configuration.js': ${JSON.stringify(navPreview['configuration.js'])}, 'lib/sightsos/control.js': ${JSON.stringify(navPreview['lib/sightsos/control.js'])}} : files;
   view.startRendering(); view.openBundle({appId:'sdk-example-'+id,files:bundle}); views.push(view);
 }
 const probe = await createInkView({canvas:document.getElementById('probe'),width:200,height:100,permissionChecks:true,permissionRequests:true,
