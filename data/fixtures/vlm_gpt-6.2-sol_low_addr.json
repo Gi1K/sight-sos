@@ -1,0 +1,23 @@
+{
+ "texts": [
+  {
+   "text": "테헤란로88길",
+   "confidence": "high"
+  },
+  {
+   "text": "10",
+   "confidence": "high"
+  },
+  {
+   "text": "Teheran-ro 88-gil",
+   "confidence": "high"
+  },
+  {
+   "text": "SIGHT SOS 해커톤 훈련용 주소판",
+   "confidence": "high"
+  }
+ ],
+ "summary": "테헤란로88길 10",
+ "readable": true,
+ "building_number": "10"
+}

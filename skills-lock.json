@@ -1,0 +1,12 @@
+{
+  "skills": {
+    "aiui-debug": {
+      "commit": "819342abb5ed357da1c991437f602c4bf55cc389",
+      "computedHash": "30c22f2ee0b3026ed8c454b9edfb952eca8b2fd45da1e097dd5dfdacc88d4437",
+      "skillPath": "skills/aiui-debug/SKILL.md",
+      "source": "yodaos-project/AIUI",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}

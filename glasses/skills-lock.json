@@ -1,0 +1,19 @@
+{
+  "skills": {
+    "agora": {
+      "commit": "26ac116e37dfd7428f9539912c786914d8c297a7",
+      "computedHash": "6e9600cfb72fe6c04aaa50ca836443496142eea51a948135305f6bd336b49ae2",
+      "skillPath": "skills/agora/SKILL.md",
+      "source": "AgoraIO/skills",
+      "sourceType": "github"
+    },
+    "aiui-dev": {
+      "commit": "819342abb5ed357da1c991437f602c4bf55cc389",
+      "computedHash": "692bb509eb7e5f01624ce518318a92e8d88144b5918c8507cc192b0054f68b79",
+      "skillPath": "skills/aiui-dev/SKILL.md",
+      "source": "yodaos-project/AIUI",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}

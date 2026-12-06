@@ -1,0 +1,14 @@
+node_modules/
+.env
+.env.*
+!.env.example
+*.tgz
+coverage/
+examples/agent/lib/sdk/
+examples/agent/configuration.local.js
+.DS_Store
+
+src/rtm-vendor.js
+examples/agent/lib/agora-aiui/
+*.aix
+.aix/

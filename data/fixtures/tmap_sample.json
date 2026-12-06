@@ -1,0 +1,430 @@
+{
+ "type": "FeatureCollection",
+ "features": [
+  {
+   "type": "Feature",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     127.0597708658183,
+     37.506846412625684
+    ]
+   },
+   "properties": {
+    "totalDistance": 511,
+    "totalTime": 451,
+    "index": 0,
+    "pointIndex": 0,
+    "name": "",
+    "description": "보행자도로를 따라 74m 이동",
+    "direction": "",
+    "nearPoiName": "",
+    "nearPoiX": "0.0",
+    "nearPoiY": "0.0",
+    "intersectionName": "",
+    "facilityType": "11",
+    "facilityName": "",
+    "turnType": 200,
+    "pointType": "SP"
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      127.0597708658183,
+      37.506846412625684
+     ],
+     [
+      127.05963753604264,
+      37.507149152837385
+     ],
+     [
+      127.05948754056625,
+      37.50747133493519
+     ]
+    ]
+   },
+   "properties": {
+    "index": 1,
+    "lineIndex": 0,
+    "name": "보행자도로",
+    "description": "보행자도로, 74m",
+    "distance": 74,
+    "time": 82,
+    "roadType": 21,
+    "categoryRoadType": 0,
+    "facilityType": "11",
+    "facilityName": ""
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     127.05948754056625,
+     37.50747133493519
+    ]
+   },
+   "properties": {
+    "index": 2,
+    "pointIndex": 1,
+    "name": "삼흥제2빌딩",
+    "description": "삼흥제2빌딩에서 우측 횡단보도 후 보행자도로를 따라 10m 이동",
+    "direction": "",
+    "nearPoiName": "삼흥제2빌딩",
+    "nearPoiX": "0.0",
+    "nearPoiY": "0.0",
+    "intersectionName": "",
+    "facilityType": "15",
+    "facilityName": "",
+    "turnType": 213,
+    "pointType": "GP"
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      127.05948754056625,
+      37.50747133493519
+     ],
+     [
+      127.05959864101516,
+      37.50749077911846
+     ]
+    ]
+   },
+   "properties": {
+    "index": 3,
+    "lineIndex": 1,
+    "name": "보행자도로",
+    "description": "보행자도로, 10m",
+    "distance": 10,
+    "time": 7,
+    "roadType": 21,
+    "categoryRoadType": 0,
+    "facilityType": "15",
+    "facilityName": ""
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     127.05959864101516,
+     37.50749077911846
+    ]
+   },
+   "properties": {
+    "index": 4,
+    "pointIndex": 2,
+    "name": "삼흥제2빌딩",
+    "description": "삼흥제2빌딩에서 직진 후 테헤란로를 따라 232m 이동",
+    "direction": "",
+    "nearPoiName": "삼흥제2빌딩",
+    "nearPoiX": "0.0",
+    "nearPoiY": "0.0",
+    "intersectionName": "",
+    "facilityType": "11",
+    "facilityName": "",
+    "turnType": 11,
+    "pointType": "GP"
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      127.05959864101516,
+      37.50749077911846
+     ],
+     [
+      127.05961808321801,
+      37.50750744419875
+     ],
+     [
+      127.05974584834479,
+      37.50754355341238
+     ],
+     [
+      127.05977917832996,
+      37.50755466383211
+     ],
+     [
+      127.06083462822758,
+      37.50789353233322
+     ],
+     [
+      127.06175120321298,
+      37.50818518160119
+     ],
+     [
+      127.06203728576918,
+      37.50827406530906
+     ]
+    ]
+   },
+   "properties": {
+    "index": 5,
+    "lineIndex": 2,
+    "name": "테헤란로",
+    "description": "테헤란로, 232m",
+    "distance": 232,
+    "time": 196,
+    "roadType": 21,
+    "categoryRoadType": 0,
+    "facilityType": "11",
+    "facilityName": ""
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     127.06203728576918,
+     37.50827406530906
+    ]
+   },
+   "properties": {
+    "index": 6,
+    "pointIndex": 3,
+    "name": "",
+    "description": "횡단보도 후 보행자도로를 따라 11m 이동",
+    "direction": "",
+    "nearPoiName": "",
+    "nearPoiX": "0.0",
+    "nearPoiY": "0.0",
+    "intersectionName": "삼성역",
+    "facilityType": "15",
+    "facilityName": "",
+    "turnType": 211,
+    "pointType": "GP"
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      127.06203728576918,
+      37.50827406530906
+     ],
+     [
+      127.06215116334961,
+      37.50830739681814
+     ]
+    ]
+   },
+   "properties": {
+    "index": 7,
+    "lineIndex": 3,
+    "name": "보행자도로",
+    "description": "보행자도로, 11m",
+    "distance": 11,
+    "time": 7,
+    "roadType": 21,
+    "categoryRoadType": 0,
+    "facilityType": "15",
+    "facilityName": ""
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     127.06215116334961,
+     37.50830739681814
+    ]
+   },
+   "properties": {
+    "index": 8,
+    "pointIndex": 4,
+    "name": "",
+    "description": "직진 후 테헤란로를 따라 108m 이동",
+    "direction": "",
+    "nearPoiName": "",
+    "nearPoiX": "0.0",
+    "nearPoiY": "0.0",
+    "intersectionName": "",
+    "facilityType": "11",
+    "facilityName": "",
+    "turnType": 11,
+    "pointType": "GP"
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      127.06215116334961,
+      37.50830739681814
+     ],
+     [
+      127.0623650308855,
+      37.50837405958663
+     ],
+     [
+      127.06251501589738,
+      37.50842127902061
+     ],
+     [
+      127.06273999361191,
+      37.50848516453381
+     ],
+     [
+      127.06280387645069,
+      37.508493498047876
+     ],
+     [
+      127.06287331481163,
+      37.508485166931095
+     ],
+     [
+      127.06297052936685,
+      37.50844350685228
+     ],
+     [
+      127.06299830524637,
+      37.50842128771074
+     ],
+     [
+      127.06312330024544,
+      37.508196316093205
+     ]
+    ]
+   },
+   "properties": {
+    "index": 9,
+    "lineIndex": 4,
+    "name": "테헤란로",
+    "description": "테헤란로, 108m",
+    "distance": 108,
+    "time": 78,
+    "roadType": 21,
+    "categoryRoadType": 0,
+    "facilityType": "11",
+    "facilityName": ""
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      127.06312330024544,
+      37.508196316093205
+     ],
+     [
+      127.0632149631346,
+      37.50803522534414
+     ]
+    ]
+   },
+   "properties": {
+    "index": 10,
+    "lineIndex": 5,
+    "name": "영동대로",
+    "description": "영동대로, 20m",
+    "distance": 20,
+    "time": 44,
+    "roadType": 21,
+    "categoryRoadType": 0,
+    "facilityType": "11",
+    "facilityName": ""
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     127.0632149631346,
+     37.50803522534414
+    ]
+   },
+   "properties": {
+    "index": 11,
+    "pointIndex": 5,
+    "name": "삼성역 3번출구",
+    "description": "삼성역 3번출구에서 횡단보도 후 보행자도로를 따라 56m 이동",
+    "direction": "",
+    "nearPoiName": "삼성역 3번출구",
+    "nearPoiX": "0.0",
+    "nearPoiY": "0.0",
+    "intersectionName": "",
+    "facilityType": "15",
+    "facilityName": "",
+    "turnType": 211,
+    "pointType": "GP"
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      127.0632149631346,
+      37.50803522534414
+     ],
+     [
+      127.06379823795385,
+      37.508226880236094
+     ]
+    ]
+   },
+   "properties": {
+    "index": 12,
+    "lineIndex": 6,
+    "name": "보행자도로",
+    "description": "보행자도로, 56m",
+    "distance": 56,
+    "time": 37,
+    "roadType": 21,
+    "categoryRoadType": 0,
+    "facilityType": "15",
+    "facilityName": ""
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     127.06379823795385,
+     37.508226880236094
+    ]
+   },
+   "properties": {
+    "index": 13,
+    "pointIndex": 6,
+    "name": "%EC%82%BC%EC%84%B1%EC%97%AD",
+    "description": "도착",
+    "direction": "",
+    "nearPoiName": "%EC%82%BC%EC%84%B1%EC%97%AD",
+    "nearPoiX": "0.0",
+    "nearPoiY": "0.0",
+    "intersectionName": "%EC%82%BC%EC%84%B1%EC%97%AD",
+    "facilityType": "",
+    "facilityName": "",
+    "turnType": 201,
+    "pointType": "EP"
+   }
+  }
+ ]
+}

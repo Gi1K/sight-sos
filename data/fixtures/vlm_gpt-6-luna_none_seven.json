@@ -1,0 +1,19 @@
+{
+ "texts": [
+  {
+   "text": "세븐일레븐",
+   "confidence": "high"
+  },
+  {
+   "text": "메트로칸점",
+   "confidence": "high"
+  },
+  {
+   "text": "SIGHT SOS 해커톤 훈련용 표지 · 실제 점포 표지 아님",
+   "confidence": "high"
+  }
+ ],
+ "summary": "세븐일레븐 메트로칸점 표지이며, 하단에 훈련용 표지라는 안내가 있습니다.",
+ "readable": true,
+ "building_number": null
+}

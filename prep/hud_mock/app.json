@@ -1,0 +1,5 @@
+{
+  "pages": ["pages/sos/index"],
+  "permissions": [],
+  "lifetime": "scene"
+}

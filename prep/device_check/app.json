@@ -1,0 +1,5 @@
+{
+  "pages": ["pages/check/index"],
+  "permissions": ["INTERNET", "GEOLOCATION", "CAMERA", "RECORD_AUDIO"],
+  "lifetime": "scene"
+}

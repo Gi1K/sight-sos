@@ -1,0 +1,49 @@
+{
+  "name": "@yodaos-pkg/agora-aiui-sdk",
+  "version": "0.1.0",
+  "description": "Client SDK for AIUI voice agents using Agora WHIP and WebRTC",
+  "type": "module",
+  "license": "MIT",
+  "repository": "github:yodaos-project/agora-aiui-sdk",
+  "sideEffects": false,
+  "main": "./src/index.js",
+  "types": "./src/index.d.ts",
+  "exports": {
+    ".": "./src/index.js",
+    "./voice": "./src/voice.js",
+    "./worker": "./src/worker.js"
+  },
+  "files": [
+    "src",
+    "README.md",
+    "README.zh-CN.md",
+    "LICENSE"
+  ],
+  "workspaces": [
+    "examples/server"
+  ],
+  "scripts": {
+    "test": "node --test tests/*.test.js",
+    "test:ink": "node scripts/test-ink.js",
+    "typecheck": "tsc -p tests/types/tsconfig.json",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "example:prepare": "node scripts/prepare-agent.js",
+    "example:server": "uv run python scripts/sight_sos.py server",
+    "example:server:cn": "node --env-file=examples/server/.env.shengwang examples/server/main.js",
+    "check": "npm run test && npm run typecheck && npm run format:check",
+    "prepack": "node scripts/build-rtm.js",
+    "example:pack": "node scripts/pack-agent.js"
+  },
+  "devDependencies": {
+    "@types/debug": "4.1.13",
+    "@types/node": "22.20.5",
+    "@yodaos-pkg/aix-cli": "0.13.0",
+    "agora-rtm": "2.3.0",
+    "prettier": "3.9.10",
+    "typescript": "7.0.2"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

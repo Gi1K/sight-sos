@@ -1,0 +1,19 @@
+{
+ "texts": [
+  {
+   "text": "CU",
+   "confidence": "high"
+  },
+  {
+   "text": "대치메트로칸점",
+   "confidence": "high"
+  },
+  {
+   "text": "SIGHT SOS 해커톤 훈련용 표지 · 실제 점포 표지 아님",
+   "confidence": "high"
+  }
+ ],
+ "summary": "CU 대치메트로칸점 표지",
+ "readable": true,
+ "building_number": null
+}

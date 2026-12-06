@@ -1,0 +1,15 @@
+{
+ "texts": [
+  {
+   "text": "CU",
+   "confidence": "high"
+  },
+  {
+   "text": "SIGHT SOS 해커톤 훈련용 표지 · 실제 점포 표지 아님",
+   "confidence": "high"
+  }
+ ],
+ "summary": "CU 간판과 훈련용 표지 안내 문구가 보입니다.",
+ "readable": true,
+ "building_number": null
+}

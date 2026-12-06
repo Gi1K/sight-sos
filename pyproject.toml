@@ -1,0 +1,31 @@
+[project]
+name = "sight-sos"
+version = "0.1.0"
+description = "SIGHT SOS — Agora x Rokid hackathon (12/6)"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+  "fastapi",
+  "uvicorn[standard]",
+  "httpx",
+  "python-multipart",
+  "pydantic>=2",
+  "pydantic-settings",
+  "openai",
+  "pillow",
+  "numpy",
+  "websockets",
+  "sounddevice",
+  "agora_python_server_sdk",
+]
+
+[dependency-groups]
+dev = ["pytest", "pytest-asyncio"]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
