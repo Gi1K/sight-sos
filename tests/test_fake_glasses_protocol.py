@@ -238,3 +238,52 @@ def test_browser_pages_served_through_router():
             response = client.get(path)
             assert response.status_code == 200 and response.headers["content-type"].startswith("text/html")
             assert 'lang="ko"' in response.text
+
+
+async def test_keyboard_uses_next_photo_and_current_target(monkeypatch):
+    import os
+
+    target = {"lat": 37.51, "lng": 127.06}
+    ws = Frames()
+
+    def state(req):
+        assert req.url.path == "/api/state"
+        return httpx.Response(200, json={"incident": {"nav": {"target": target}}})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(state), base_url=fake.LOCAL_SERVER) as http:
+        glasses = fake.FakeGlasses(ws, http, TOKEN)
+        rfd, wfd = os.pipe()
+        with os.fdopen(rfd) as reader, os.fdopen(wfd, "wb") as writer:
+            monkeypatch.setattr("sys.stdin", reader)
+            writer.write(b"pswq")
+            writer.flush()
+            await asyncio.wait_for(glasses.keyboard(), 2)
+        assert glasses.photo == "seven"
+        sos, gps = map(json.loads, ws.sent)
+        assert sos == {"type": "sos", "source": "key"}
+        assert (gps["lat"], gps["lng"]) == (glasses.lat, glasses.lng) and gps["type"] == "gps"
+
+
+async def test_fake_upload_matches_available_photo_router(tmp_path, monkeypatch):
+    from server.config import settings
+    from server.core import flow
+
+    router = pytest.importorskip("server.routers.photo")
+    app = FastAPI()
+    app.include_router(router.router)
+    monkeypatch.setattr(settings, "GLASSES_TOKEN", TOKEN)
+    monkeypatch.setattr(router, "PHOTO_DIR", tmp_path)
+    seen = []
+
+    async def on_photo(request_id, path, captured_at, source):
+        with Image.open(path) as img:
+            assert img.format == "JPEG"
+        seen.append((request_id, source))
+
+    monkeypatch.setattr(flow, "on_photo", on_photo)
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url=fake.LOCAL_SERVER) as http:
+        ws = Frames()
+        glasses = fake.FakeGlasses(ws, http, TOKEN)
+        await glasses.capture({"request_id": "capture-test", "purpose": "initial"})
+    assert seen == [("capture-test", "phone_camera")]
+    assert json.loads(ws.sent[-1])["ok"] is True

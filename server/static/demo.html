@@ -55,16 +55,32 @@ function evidenceList(requests, history) {
     const at = document.createElement("time"); at.textContent = timeLabel(req.asked_at);
     const body = document.createElement("div");
     const text = document.createElement("strong");
-    text.textContent = (questionKind[req.kind] || "추가 확인") + " · " + (evidenceText[req.status] || "상태 확인 중");
-    body.append(text);
+    text.textContent = (questionKind[req.kind] || "추가 확인") + " · 전화 상대가 확인 요청";
+    const progress = document.createElement("p"); progress.className = "note";
+    progress.textContent = evidenceText[req.status] || "상태 확인 중";
+    body.append(text, progress);
     const photo = history.find(o => o.request_id === req.observation_request_id);
     if (photo) {
       const answer = document.createElement("p"); answer.className = "note";
-      answer.textContent = timeLabel(photo.captured_at) + " · " + photo.summary; body.append(answer);
+      answer.textContent = "촬영 " + timeLabel(photo.captured_at) + " · " + photo.summary; body.append(answer);
     }
     item.append(at,body); rows.append(item);
   }
   el("requests").replaceChildren(rows); el("empty").hidden = requests.length > 0;
+}
+// 이전 서버가 HUD 원문을 노출하기 전에는 카드에서 확인된 상태만 표시한다.
+function previewLines(i) {
+  if (!i) return ["SOS 대기", "", ""];
+  if (i.pending_question === "evidence_consent") {
+    const req = i.evidence?.findLast(e => e.status === "asked_wearer");
+    return ["추가 촬영 동의 대기", questionKind[req?.kind] || "전화 상대의 확인 요청", ""];
+  }
+  if (i.nav?.target) {
+    const last = i.nav.last;
+    return [i.nav.target.name, navText[i.nav.status] || "", last?.paused_reason ? pauseText[last.paused_reason] : last?.next_instruction];
+  }
+  if (i.card?.visual) return [i.card.visual.summary, i.pending_question === "call_consent" ? "테스트 전화 동의 대기" : "", ""];
+  return [i.capture_status === "failed" ? "사진 확인 실패" : "사진·위치 확인 중", "", ""];
 }
 function render(s) {
   const i = s.incident, c = i?.card, v = c?.visual, fix = c?.location || s.last_gps;
@@ -79,10 +95,11 @@ function render(s) {
   if (cfg.nav_mode === "static") modes.push("길 안내 미완성 · 직선거리만");
   put("modes", modes.join(" / "));
   const hud = s.hud;
-  put("hudLabel", "Wearer HUD");
-  const lines = Array.isArray(hud?.lines) ? hud.lines : ["HUD 수신 대기", "", ""];
+  const hasHud = Array.isArray(hud?.lines);
+  put("hudLabel", hasHud ? "Wearer HUD" : "State preview");
+  const lines = hasHud ? hud.lines : previewLines(i);
   for (let n=0;n<3;n++) put("hud"+n, lines[n] || "");
-  el("lens").classList.toggle("warn", hud?.level === "warn");
+  el("lens").classList.toggle("warn", hasHud && hud.level === "warn");
   put("version", c ? "v" + c.session_version : "—");
   put("gpsSource", fix ? ((simulated || fix.source === "simulated_gps") ? "모의 GPS" : "기기 GPS") : "");
   put("gps", c?.estimated_address || (fix ? fix.lat.toFixed(5) + ", " + fix.lng.toFixed(5) : "위치 수신 대기"));

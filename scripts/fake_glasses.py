@@ -3,12 +3,14 @@
 import argparse
 import asyncio
 from collections import deque
-from contextlib import AsyncExitStack, asynccontextmanager, contextmanager, suppress
+from contextlib import AsyncExitStack, ExitStack, asynccontextmanager, contextmanager
 from io import BytesIO
 import json
 import math
+import os
 from pathlib import Path
 import sys
+from threading import Lock
 import termios
 import time
 import tty
@@ -64,13 +66,24 @@ class Audio:
 
     def __init__(self):
         self.playback = bytearray()
+        self.lock = Lock()
         self.input = asyncio.Queue(maxsize=5)
 
     def render(self, outdata, frames, timing, status):
-        size = min(len(outdata), len(self.playback))
-        outdata[:size] = self.playback[:size]
-        outdata[size:] = bytes(len(outdata) - size)
-        del self.playback[:size]
+        with self.lock:
+            size = min(len(outdata), len(self.playback))
+            outdata[:size] = self.playback[:size]
+            outdata[size:] = bytes(len(outdata) - size)
+            del self.playback[:size]
+
+    def play(self, pcm):
+        with self.lock:
+            self.playback.extend(pcm)
+            del self.playback[:-RATE * 2]  # 밀린 재생은 최대 1초
+
+    def reset(self):
+        with self.lock:
+            self.playback.clear()
 
     def enqueue_mic(self, pcm):
         if self.input.full():
@@ -80,7 +93,6 @@ class Audio:
     @contextmanager
     def devices(self, mic):
         import sounddevice as sd
-        from contextlib import ExitStack
 
         loop = asyncio.get_running_loop()
 
@@ -129,6 +141,7 @@ class FakeGlasses:
         self.lng = settings.MOCK_LNG if settings.MOCK_LNG is not None else 127.05979309
         self.ack = asyncio.Event()
         self.captures = {}  # request_id → (purpose, ok)
+        self.pending_captures = asyncio.Queue(maxsize=4)
         self.huds = deque(maxlen=128)
         self.hud_seq = 0
 
@@ -150,18 +163,25 @@ class FakeGlasses:
         self.lat, self.lng = step_toward(self.lat, self.lng, target)
         await self.send_fix()
 
-    async def capture(self, command):
+    async def capture_loop(self):
+        # 사진 전송 중에도 HUD·audio_reset과 상대 음성을 바로 처리한다.
+        while True:
+            command, photo = await self.pending_captures.get()
+            await self.capture(command, photo)
+
+    async def capture(self, command, photo=None):
         request_id = command["request_id"]
         captured_at = time.time_ns() // 1_000_000
         error = None
         try:
-            jpeg = await asyncio.to_thread(photo_jpeg, self.photo)
+            jpeg = await asyncio.to_thread(photo_jpeg, photo if photo is not None else self.photo)
             # §4.2 업로드가 허용하는 대체 카메라 값. 훈련 사진은 /demo?input=training 으로 표시.
             resp = await self.http.post("/api/photo", headers={"X-Glasses-Token": self.token},
                                         data={"request_id": request_id, "captured_at": str(captured_at),
                                               "source": "phone_camera"},
                                         files={"file": ("photo.jpg", jpeg, "image/jpeg")})
-            if resp.status_code != 200 or resp.json().get("ok") is not True:
+            result = resp.json() if resp.is_success else {}
+            if not isinstance(result, dict) or result.get("ok") is not True:
                 error = f"photo upload HTTP {resp.status_code}"
         except (httpx.HTTPError, OSError, ValueError) as exc:
             error = f"photo upload {type(exc).__name__}"
@@ -174,15 +194,14 @@ class FakeGlasses:
         async for frame in self.ws:
             if isinstance(frame, bytes):
                 if self.audio:
-                    self.audio.playback.extend(frame)
-                    del self.audio.playback[:-RATE * 2]  # 1초를 넘긴 밀린 음성은 버린다
+                    self.audio.play(frame)
                 continue
             msg = json.loads(frame)
             kind = msg.get("type")
             if kind == "hello_ack":
                 self.ack.set()
             elif kind == "capture":
-                await self.capture(msg)
+                await self.pending_captures.put((msg, self.photo))
             elif kind == "hud":
                 lines = msg["lines"][:3]
                 self.hud_seq += 1
@@ -190,7 +209,7 @@ class FakeGlasses:
                 if self.display:
                     print(hud_box(lines, msg.get("level", "info")), flush=True)
             elif kind == "audio_reset" and self.audio:
-                self.audio.playback.clear()
+                self.audio.reset()
         raise ConnectionError("안경 WS 연결이 종료됐습니다.")
 
     async def keyboard(self):
@@ -201,7 +220,7 @@ class FakeGlasses:
         try:
             if original:
                 tty.setcbreak(fd)
-            loop.add_reader(fd, lambda: keys.put_nowait(sys.stdin.read(1)))
+            loop.add_reader(fd, lambda: keys.put_nowait(os.read(fd, 1).decode("ascii", errors="replace")))
             while key := await keys.get():
                 if key.lower() == "q":
                     return
@@ -232,12 +251,14 @@ async def connected(server, token, http, **options):
         await glasses.send({"type": "hello", "device": "fake_glasses", "app_version": "0.1.0"})
         receiver = asyncio.create_task(glasses.receive())
         gps = asyncio.create_task(glasses.gps_loop())
+        camera = asyncio.create_task(glasses.capture_loop())
+        workers = (receiver, gps, camera)
         try:
-            yield glasses, (receiver, gps)
+            yield glasses, workers
         finally:
-            for task in (receiver, gps):
+            for task in workers:
                 task.cancel()
-            await asyncio.gather(receiver, gps, return_exceptions=True)
+            await asyncio.gather(*workers, return_exceptions=True)
 
 
 async def monitored(action, workers):
@@ -283,7 +304,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--server", default=LOCAL_SERVER)
     parser.add_argument("--token", default=settings.GLASSES_TOKEN, help="기본값은 서버 .env의 GLASSES_TOKEN")
-    parser.add_argument("--photo", default="cu", help="cu, seven, covered 또는 사진 파일 경로")
+    parser.add_argument("--photo", default="cu", help="cu, seven, covered, addr 또는 사진 파일 경로")
     parser.add_argument("--gps", choices=("mock", "live-ish"), default="mock")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--mic", action="store_true")

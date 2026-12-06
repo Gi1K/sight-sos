@@ -89,7 +89,9 @@ class Scenario:
             inc = await self.until(lambda i: i.get("capture_status") in ("analyzed", "failed"))
             require(inc["capture_status"] == "analyzed", "첫 사진 판독 실패")
             first_id = inc["card"]["visual"]["request_id"]
-            require(glasses.captures.get(first_id) == ("initial", True), "첫 카드가 이번 업로드와 다릅니다.")
+            while first_id not in glasses.captures:
+                await asyncio.sleep(.05)
+            require(glasses.captures[first_id] == ("initial", True), "첫 카드가 이번 업로드와 다릅니다.")
         async with step("B가 같은 사진의 상황 카드 수신"):
             card = await self.check_card(first_id)
             version = card["session_version"]
@@ -111,6 +113,8 @@ class Scenario:
             require(evidence["status"] == "answered", "역질의가 사진 관측으로 완료되지 않았습니다.")
             fresh = inc["card"]["visual"]
             fresh_id = fresh["request_id"]
+            while fresh_id not in glasses.captures:
+                await asyncio.sleep(.05)
             require(fresh_id != first_id and fresh["purpose"] == "evidence"
                     and fresh_id == evidence["observation_request_id"]
                     and glasses.captures.get(fresh_id) == ("evidence", True), "새 촬영과 역질의 ID가 다릅니다.")
@@ -131,7 +135,9 @@ class Scenario:
             # 기본 좌표의 가장 가까운 두 시설은 이미 도착 반경 안이다.
             first = next((p for p in places if p["distance_m"] > 40), places[0])
             first_target = await self.navigate(glasses, first)
-            await glasses.walk(first_target)
+            for _ in range(4):
+                await glasses.walk(first_target)
+                await asyncio.sleep(.2)
         async with step("다른 건물의 목적지 선택 → 카드·HUD 교체", 20):
             places = (await self.tool("a", "findHelpPlace", excludeCurrent=True))["places"]
             require(places and all(p["placeId"] != first_target["id"] for p in places), "현재 목적지를 제외한 후보 필요")
@@ -167,8 +173,9 @@ class Scenario:
             offset = line.find(target["name"][:1])
             if offset == -1:
                 return False
-            return target["name"] in line or (len(line) == 16 and target["name"].startswith(line[offset:])
-                                               and len(line[offset:]) >= 5)
+            visible = line[offset:].removesuffix("…").rstrip()
+            truncated = len(line) == 16 or line.endswith("…")
+            return target["name"] in line or (truncated and len(visible) >= 5 and target["name"].startswith(visible))
 
         while not any(n > since and any(matches(line) for line in lines) for n, lines, _ in glasses.huds):
             await asyncio.sleep(.05)
@@ -183,7 +190,8 @@ async def run(server, token, secret, call=False):
             require(not state.get("glasses_connected") and not state.get("incident"),
                     "기존 안경 또는 인시던트가 있습니다. 빈 시험 세션에서 실행하세요.")
             require(state["settings"]["evidence_enabled"], "역질의가 꺼져 있습니다.")
-            require(state["settings"]["gps_mode"] == "live", "가상 보행 좌표 수신에는 서버 GPS_MODE=live가 필요합니다.")
+            if state["settings"]["gps_mode"] != "live":
+                print("INFO              고정 모의 GPS 사용 중 · 보행 좌표가 멈추면 GPS_MODE=live로 시험하세요.")
         async with step("가짜 안경 WebSocket 세션", 160):
             async with connected(server, token, http, display=False) as (glasses, workers):
                 await monitored(scenario.exercise(glasses, call), workers)
