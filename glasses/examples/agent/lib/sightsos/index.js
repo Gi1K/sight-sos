@@ -12,6 +12,7 @@ export function createSightSos({
   wx,
   config,
   makePlayer,
+  onHud = () => {},
   channelFactory = createControlChannel,
   still = takeStill,
   upload = uploadPhoto,
@@ -167,6 +168,7 @@ export function createSightSos({
     onState: (link) => {
       if (link === 'closed') {
         page.modeRequest?.abort();
+        onHud(null);
         audio.setMode(null);
         cancelEvidenceTimer();
         set({
@@ -203,6 +205,7 @@ export function createSightSos({
           void page.syncAudioMode?.();
         }
         set(patch);
+        onHud(patch.hud);
       } else if (msg.type === 'audio_reset') audio.resetOutput();
       else if (msg.type === 'capture') {
         if (msg.purpose === 'evidence') {
@@ -211,6 +214,7 @@ export function createSightSos({
         }
         void capture(msg);
       } else if (msg.type === 'hello_ack') {
+        onHud(null);
         // A new connection does not establish that old navigation advice is still current.
         cancelEvidenceTimer();
         set({

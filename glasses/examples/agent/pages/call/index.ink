@@ -8,6 +8,7 @@
   import wx from 'wx';
   import { AudioContext } from 'audio';
   import { createPcmPlayer } from '../../lib/sightsos/bridge-audio.js';
+  import { createRouteMap } from '../../lib/sightsos/route-map.js';
   import { callLineFromStatus } from '../../lib/sightsos/hud.js';
   import { createSightSos } from '../../lib/sightsos/index.js';
   import { captureInkPhoto, capturePhoto, encodePhoto } from './photo.js';
@@ -37,7 +38,7 @@
       copy,
       hud: { main: '', l2: '', l3: '', level: 'info' },
       link: 'connecting', incidentId: '', captureLabel: '', captureWaiting: false, sosCameraOpen: false, audioMode: configuration.glassesToken ? 'checking' : 'whip',
-      hudKind: '', callLine: '', evidenceHint: '', bridgeMic: 'off', bridgePlaybackIssue: false,
+      miniMap: null, hudKind: '', callLine: '', evidenceHint: '', bridgeMic: 'off', bridgePlaybackIssue: false,
       photoFirstTrial: configuration.photoFirstTrial === true,
       inkCamera: configuration.cameraCapture === 'ink-camera' && !configuration.photoFirstTrial,
       cameraOpen: false,
@@ -77,7 +78,12 @@
         if ((this.data.canControl || this.data.reviewAfterCall) && !this.data.cameraOpen && this.reader) this.renderCaptions(now);
       }, 100);
       if (configuration.glassesToken) {
+        this.routeMap = createRouteMap({
+          backendURL: configuration.backendURL,
+          setMap: miniMap => { if (!this.unloaded) this.setData({ miniMap }); },
+        });
         this.sightsos = createSightSos({ page: this, wx, config: configuration,
+          onHud: hud => this.refreshMiniMap(hud),
           makePlayer: () => createPcmPlayer(new AudioContext()),
         });
         void this.syncAudioMode();
@@ -296,6 +302,14 @@
     closeViewfinder() {
       if (!this.unloaded && this.data.cameraOpen) this.setData({ cameraOpen: false });
     },
+    refreshMiniMap(hud) {
+      if (!this.routeMap) return;
+      const w = typeof window === 'undefined' ? null : window;
+      const height = w?.innerHeight || this.windowInfo?.windowHeight || 352;
+      const width = w?.innerWidth || this.windowInfo?.windowWidth || 480;
+      const space = !this.pageHidden && !this.data.closing ? height - 205 : 0;
+      void this.routeMap.update(hud, width - 44, space);
+    },
     readWindowInfo() {
       if (typeof window !== 'undefined' && window.innerWidth > 0 && window.innerHeight > 0) return;
       try {
@@ -307,12 +321,14 @@
     onShow() {
       this.readWindowInfo();
       this.pageHidden = false;
+      this.refreshMiniMap(this.data.hud);
       this.sightsos?.setVisible?.(true);
       this.resumePhoto?.();
     },
     onHide() {
       // The native viewfinder or permission dialog can temporarily cover this page.
       this.pageHidden = true;
+      this.routeMap?.clear();
       this.sightsos?.setVisible?.(false);
       this.templeDownAt = null;
       if (this.data.inkCamera && (this.data.cameraOpen || this.photoController)) this.cancelPhoto();
@@ -322,6 +338,7 @@
       void this.releaseForExit();
     },
     releaseForExit() {
+      this.routeMap?.clear();
       this.modeRequest?.abort();
       this.sightsos?.stop();
       if (this.readerClock != null) clearInterval(this.readerClock);
@@ -721,6 +738,14 @@
         <text ink:if="{{!captionPage}}" class="secondary">자막을 기다리고 있어요</text>
       </view>
       <view ink:elif="{{hudKind !== 'standby' && (hud.main || hud.l2 || hud.l3)}}" class="block hud-{{hud.level}}">
+        <view ink:if="{{hud.level === 'nav' && miniMap}}" class="map-panel">
+          <map class="mini-map" style="height: {{miniMap.height}}px" tile-url="{{miniMap.tiles}}" latitude="{{miniMap.lat}}" longitude="{{miniMap.lng}}" zoom="{{miniMap.zoom}}" map-style="{{miniMap.style}}">
+            <template slot="overlays">
+              <map-gpx data="{{miniMap.gpx}}" stroke-color="#40ff5e" stroke-width="3" start-color="#40ff5e" end-color="#40ff5e" waypoint-color="#40ff5e" point-radius="3" label-visible="{{false}}"></map-gpx>
+            </template>
+          </map>
+          <text class="map-credit">OpenFreeMap · © OpenMapTiles · © OpenStreetMap</text>
+        </view>
         <text ink:if="{{hud.level === 'warn'}}" class="notice">△ 주의</text>
         <text ink:elif="{{hud.level === 'nav'}}" class="eyebrow">도보 안내</text>
         <text class="main">{{hud.main}}</text>
@@ -789,6 +814,9 @@
   .body { display: flex; flex-direction: column; flex: 1; min-height: 0; justify-content: center; }
   .block, .viewfinder { display: flex; flex-direction: column; gap: 4px; }
   .hud-warn { padding: 4px 10px; border-left: 1px dashed var(--g72); }
+  .map-panel { display: flex; flex-direction: column; margin-bottom: 3px; }
+  .mini-map { width: 100%; border: 1px solid var(--g24); }
+  .map-credit { font-size: 11px; line-height: 14px; color: var(--g72); text-align: right; }
   .hud-nav { padding-left: 10px; border-left: 1px solid var(--g72); }
   .main { color: var(--g100); font-size: 22px; line-height: 26px; font-weight: 500; }
   .secondary { font-size: 16px; line-height: 20px; color: var(--g72); }
