@@ -17,7 +17,7 @@
    ```
 
    ```bash
-   uv run uvicorn server.app:app --host 0.0.0.0 --port 8000
+   uv run uvicorn server.app:app --host 127.0.0.1 --port 8000
    ```
 
 3. 실기기는 빌드된 앱을 AIUI Studio Global에 올리고 Hi Rokid로 동기화해 실행한다. USB 개발 기기를 잠시 빌리면 자가진단 → HUD → 음성 순으로 10분 대본을 쓴다. 안경 없이 시연할 때는 아래 가짜 안경 하나를 실행한다. [기기 확인 대본](10_DEVICE_TEST.md)
@@ -46,7 +46,7 @@
 lead가 루트 `.env`의 **기존 설정 줄을 교체**한다. 활성 시연을 끝낸 뒤 `server` 패널에서 Ctrl+C로 서버를 내리고 아래 명령으로 다시 띄운다. 재시작하면 메모리의 인시던트가 비워진다. 기록을 먼저 보관한다.
 
 ```bash
-uv run uvicorn server.app:app --host 0.0.0.0 --port 8000
+uv run uvicorn server.app:app --host 127.0.0.1 --port 8000
 ```
 
 | 증상 | 복사할 설정 줄 | 재시작 뒤 할 일 |
