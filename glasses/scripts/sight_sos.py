@@ -31,7 +31,7 @@ elif sys.argv[1] == "pack":
     config = {
         "backendURL": settings.PUBLIC_BASE_URL.rstrip("/"),
         "glassesToken": settings.GLASSES_TOKEN,
-        "provider": "agora",
+        "provider": "sight-sos",  # 화면 문구: 한국어 SIGHT SOS (copy.js getCallCopy)
         "microphoneMode": "full-duplex",
         "cameraCapture": "ink-camera",
         "localTools": True,
