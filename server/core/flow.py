@@ -396,24 +396,7 @@ async def on_call_status(call_id: str, status: str, hangup_cause: str | None = N
     elif status == "completed":
         await hub.hud(["Call ended" if en else "신고 전화 종료", "", ""], "info")
         await announce("The test call has ended." if en else "신고 전화가 끝났어요.")
-        _spawn(_save_agent_b_history(inc), "save_b_history")
-
-
-async def _save_agent_b_history(inc: Incident) -> None:
-    """통화 종료 시 B 대화 이력 저장 (L6). agora_agents.history가 있을 때만."""
-    if not inc.call.agent_b_id:
-        return
-    try:
-        from server.services import agora_agents
-    except ModuleNotFoundError:
-        return
-    hist = getattr(agora_agents, "history", None)
-    if hist is None:
-        return
-    data = await hist(inc.call.agent_b_id)
-    LOG_DIR.mkdir(parents=True, exist_ok=True)
-    (LOG_DIR / f"{inc.incident_id}_agent_b_history.json").write_text(json.dumps(data, ensure_ascii=False, indent=1))
-    incident_log("agent_b_history_saved", agent_b_id=inc.call.agent_b_id)
+        # B history는 ws6 /ws/phone이 종료 때 인시던트 로그에 남기고 leave한다 (중복 저장 안 함)
 
 
 # ───────────── 길안내 ─────────────
