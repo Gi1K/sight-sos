@@ -149,12 +149,16 @@ async def _place(incident: Incident, attempt: int) -> CallState:
     if mode == "browser":                                   # 발신 없음. 브라우저 클라이언트가 uid 9001로 들어온다
         return CallState(mode="browser", status="in-progress", agent_b_id=agent_b_id, updated_at=now_ms())
 
-    key = incident.incident_id if attempt == 1 else f"{incident.incident_id}-{attempt}"
+    # 서버를 다시 띄우면 인시던트 번호가 DEMO-001부터 다시 시작한다. 키에 인시던트 시작 시각을 넣지 않으면
+    # 한국AI통신이 예전(같은 번호) 통화를 그대로 돌려주고 새로 걸지 않는다 (12/6 13:55 실제로 겪음).
+    key = f"{incident.incident_id}-{incident.started_at}" + ("" if attempt == 1 else f"-{attempt}")
     try:
         data = await kat.create_call(body, key)
         call_id = kat.call_id_of(data)
         if not call_id:
             raise kat.KatError(502, {"code": "no_call_id"})
+        if call_id in _calls or data.get("status") in kat.TERMINAL:   # 새 통화가 아니라 예전 통화가 돌아왔다
+            raise kat.KatError(409, {"code": "stale_call_returned"})
     except Exception as e:
         cause = e.cause if isinstance(e, kat.KatError) else f"create_call:{type(e).__name__}"
         await _leave(agent_b_id)

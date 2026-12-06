@@ -194,7 +194,7 @@ async def test_place_call_uses_first_allowlist_number_only(env):
     result = await phone_call.place_call(inc)
     assert (result.mode, result.status, result.call_id, result.agent_b_id) == ("agora_bridge", "queued", "CA1", "agent-b-1")
     body, key = env.created[0]
-    assert body["To"] == TO and body["From"] == "07000000000" and key == inc.incident_id
+    assert body["To"] == TO and body["From"] == "07000000000" and key == f"{inc.incident_id}-{inc.started_at}"
     assert body["Url"] == PUBLIC + "/phone/voiceml" and body["StatusCallback"] == PUBLIC + "/phone/status"
     assert body["Method"] == "POST" and body["Timeout"] == 30
     assert body["Record"] is False                                   # 통화 녹음 끔
@@ -224,7 +224,7 @@ async def test_retry_only_after_failure(env):
     await phone_call.note_status(phone_call.record("CA1"), "no-answer")
     assert env.agents.left == ["agent-b-1"]                          # Stream 없이 끝난 통화는 B를 내보낸다
     again = await phone_call.place_call(inc)
-    assert again.call_id == "CA2" and env.created[1][1] == f"{inc.incident_id}-2"
+    assert again.call_id == "CA2" and env.created[1][1] == f"{inc.incident_id}-{inc.started_at}-2"
 
 
 async def test_create_call_error_is_failed_and_agent_leaves(env, monkeypatch):
@@ -508,3 +508,25 @@ def test_unanswered_prepared_call_closes_bridge(client, env, monkeypatch):
     assert wait_for(lambda: env.agents.spoken)
     assert client.post("/phone/status", json={"CallId": r["call_id"], "CallStatus": "no-answer"}).status_code == 200
     assert env.manager.closed == [1] and env.agents.left == ["agent-b-1"]
+
+
+async def test_idempotency_key_differs_after_server_restart(env):
+    """서버 재시작 뒤 같은 번호(DEMO-001)의 새 인시던트는 다른 키로 건다 — 예전 통화가 되돌아오면 실패로 알린다."""
+    first = await new_incident()
+    await phone_call.place_call(first)
+    state.incident, state.seq = None, 0                   # 재시작 흉내: 번호가 다시 001부터
+    phone_call.reset()
+    await asyncio.sleep(0.002)
+    second = await new_incident()
+    assert second.incident_id == first.incident_id
+    await phone_call.place_call(second)
+    assert env.created[0][1] != env.created[1][1]
+
+
+async def test_stale_call_from_provider_is_failure(env, monkeypatch):
+    async def replay(body, key):
+        return {"callId": "CA-old", "status": "completed"}
+    monkeypatch.setattr(kat, "create_call", replay)
+    result = await phone_call.place_call(await new_incident())
+    assert result.status == "failed" and result.hangup_cause == "http_409:stale_call_returned"
+    assert env.agents.left == ["agent-b-1"]
