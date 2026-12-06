@@ -382,3 +382,59 @@ def test_cancel_auto_call_tool(monkeypatch):
         s = c.get("/tools/a/getStatus", headers=H).json()
     assert r.json() == {"ok": True, "say": "알겠어요, 전화는 안 걸게요.", "data": {}}
     assert s["say"].startswith("7초 뒤에 신고 전화를 걸어요")
+
+
+def _fac(fid="f_be5ce8e4", name="세븐일레븐 대치으뜸점"):
+    from server.core.models import Facility
+    return Facility(id=fid, name=name, road_address="서울 강남구 x", lat=0, lng=0, source="t")
+
+
+def _sos_mocks(monkeypatch, *, places, nav_delay=0.0, instruction="보행자도로를 따라 74m 이동"):
+    from server.core.models import NavUpdate
+
+    async def fake_start(statement, trigger):
+        return _incident()
+
+    async def fake_find(exclude_current=False):
+        return places
+
+    async def fake_nav(place_id):
+        await asyncio.sleep(nav_delay)
+        f = places[0][0]
+        state.incident.nav.target = f
+        return NavUpdate(facility=f, remaining_m=408.0, next_instruction=instruction)
+
+    monkeypatch.setattr(flow, "start_sos", fake_start)
+    monkeypatch.setattr(flow, "find_help_places", fake_find)
+    monkeypatch.setattr(flow, "start_navigation", fake_nav)
+
+
+def test_start_sos_evacuation_first(monkeypatch):
+    _sos_mocks(monkeypatch, places=[(_fac(), 311.4)])
+    monkeypatch.setattr(settings, "AUTO_CALL", 1, raising=False)
+    with client() as c:
+        r = c.post("/tools/a/startSOS", headers=H, json={"id": "c", "name": "startSOS", "arguments": {"userStatement": "도와줘"}})
+    b = r.json()
+    assert b["ok"] and b["say"] == ("같이 있을게요. 가장 가까운 안심지킴이집은 세븐일레븐 대치으뜸점, 311미터예요. 보행자도로를 따라 74m 이동"
+                                    " 신고 전화는 제가 따로 걸게요. 원치 않으면 취소라고 하세요.")
+    assert b["data"]["placeId"] == "f_be5ce8e4" and b["data"]["distance_m"] == 311 and b["data"]["nav"]["remaining_m"] == 408
+    monkeypatch.setattr(settings, "AUTO_CALL", 0, raising=False)
+    state.incident = None
+    with client() as c:
+        r = c.post("/tools/a/startSOS", headers=H, json={"userStatement": "도와줘"})
+    assert "신고 전화" not in r.json()["say"] and "어디로 갈까요" not in r.json()["say"]
+
+
+def test_start_sos_fallbacks(monkeypatch):
+    monkeypatch.setattr(settings, "AUTO_CALL", 0, raising=False)
+    _sos_mocks(monkeypatch, places=[])
+    with client() as c:
+        r = c.post("/tools/a/startSOS", headers=H, json={"userStatement": "도와줘"})
+    assert r.json()["say"] == "괜찮아요, 같이 있을게요. 위치 확인되면 바로 알려 드릴게요." and r.json()["data"]["placeId"] is None
+    # 길안내가 예산(1.2초)을 넘으면: 폴백 문장, 길안내는 백그라운드에서 계속
+    state.incident = None
+    _sos_mocks(monkeypatch, places=[(_fac(), 311.4)], nav_delay=1.5)
+    monkeypatch.setattr(tools_mod, "EVAC_BUDGET_S", 0.2)
+    with client() as c:
+        r = c.post("/tools/a/startSOS", headers=H, json={"userStatement": "도와줘"})
+    assert r.status_code == 200 and "위치 확인되면 바로 알려 드릴게요" in r.json()["say"]

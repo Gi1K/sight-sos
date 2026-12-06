@@ -201,6 +201,64 @@ def _b_data(view: dict) -> dict:
 
 
 # ───────────── 에이전트 A ─────────────
+EVAC_BUDGET_S = 1.2
+
+
+async def _evacuate_first() -> dict | None:
+    """가장 가까운 안심지킴이집으로 바로 길안내 시작 (대피 우선). 첫 방향이 오면 함께."""
+    found = await flow.find_help_places(False)
+    if not found:
+        return None
+    f, d = found[0]
+    upd = await flow.start_navigation(f.id)
+    out = {"placeId": f.id, "name": f.name, "distance_m": round(d), "nav": None, "next_instruction": None}
+    if upd is not None:
+        out["nav"] = {"remaining_m": round(upd.remaining_m), "paused_reason": upd.paused_reason}
+        out["next_instruction"] = upd.next_instruction
+    deadline = asyncio.get_running_loop().time() + EVAC_BUDGET_S
+    while not out["next_instruction"] and asyncio.get_running_loop().time() < deadline:
+        # TMAP 경로는 flow가 백그라운드로 받는다 → 예산 안에서만 기다린다 (static 모드면 안내 없이 끝)
+        inc = state.incident
+        last = inc.nav.last if inc else None
+        if last and last.next_instruction:
+            out["next_instruction"] = last.next_instruction
+            break
+        await asyncio.sleep(0.1)
+    return out
+
+
+async def _sos_evacuate(inc, data: dict) -> dict:
+    task = asyncio.ensure_future(_evacuate_first())
+    evac = None
+    try:
+        evac = await asyncio.wait_for(asyncio.shield(task), EVAC_BUDGET_S)
+    except asyncio.TimeoutError:
+        # 경로 첫 안내까지 못 기다린 것뿐이면 장소는 이미 있다
+        task.add_done_callback(lambda t: t.exception() if not t.cancelled() else None)
+        cur = state.incident
+        if cur is inc and inc.nav.target is not None:
+            evac = {"placeId": inc.nav.target.id, "name": inc.nav.target.name, "distance_m": None,
+                    "nav": {"status": inc.nav.status}, "next_instruction": None}
+            last = inc.nav.last
+            if last:
+                evac["distance_m"] = round(last.remaining_m)
+    except Exception:
+        log.exception("evacuate_first failed")
+    auto = bool(getattr(settings, "AUTO_CALL", False))
+    call_line = _t(" 신고 전화는 제가 따로 걸게요. 원치 않으면 취소라고 하세요.",
+                   " I'll place the report call separately. Say cancel if you don't want it.") if auto else ""
+    if not evac:
+        say = _t("괜찮아요, 같이 있을게요. 위치 확인되면 바로 알려 드릴게요.",
+                 "It's okay, I'm with you. I'll tell you as soon as I have your location.") + call_line
+        return _out(True, say, {**data, "placeId": None})
+    dist = evac.get("distance_m")
+    place = _t(f"가장 가까운 안심지킴이집은 {evac['name']}" + (f", {dist}미터예요." if dist is not None else "예요."),
+               f"The nearest safe house is {evac['name']}" + (f", {dist} meters away." if dist is not None else "."))
+    step = f" {evac['next_instruction']}" if evac.get("next_instruction") else ""
+    say = _t("같이 있을게요. ", "I'm with you. ") + place + step + call_line
+    return _out(True, say, {**data, "placeId": evac["placeId"], "distance_m": dist, "nav": evac.get("nav"),
+                            "next_instruction": evac.get("next_instruction")})
+
 A_NAMES = {"cancelAutoCall", "startSOS", "getSituation", "findHelpPlace", "startNavigation", "requestTestCall", "confirmArrival",
            "getStatus", "answerEvidenceRequest"}
 B_NAMES = {"getSituation", "getLatestSituation", "requestEvidence"}
@@ -212,11 +270,11 @@ async def _a_tool(name: str, args: dict) -> dict:
         existed = inc is not None
         stmt = _clean(args.get("userStatement")) or None
         new = await flow.start_sos(stmt, "voice")
-        say = (_t("이미 도움 요청이 진행 중이에요. 곁에 있을게요.", "Help is already on the way to being requested. I'm with you.")
-               if existed else _t("괜찮아요, 같이 있을게요. 지금 위치랑 주변 사진 확인하고 있어요.",
-                                  "It's okay, I'm with you. I'm checking your location and a photo of your surroundings."))
-        return _out(True, say, {"incident_id": new.incident_id, "already_active": existed,
-                                "capture": new.capture_status, "call": new.call.status})
+        data = {"incident_id": new.incident_id, "already_active": existed,
+                "capture": new.capture_status, "call": new.call.status}
+        if existed:
+            return _out(True, _t("이미 도움 요청이 진행 중이에요. 곁에 있을게요.", "Help is already being requested. I'm with you."), data)
+        return await _sos_evacuate(new, data)
     if name == "getStatus":
         s = flow.status_summary()
         if not s.get("incident"):
