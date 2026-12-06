@@ -98,3 +98,4 @@
 - [안경 빌드] glasses/sight-sos-4df69a4.aix (Studio 전체 업로드용, 4df69a4): 미니맵이 유효 GPS를 따라 이동, 지난 경로·현재 위치 표시. 서버 재시작 불필요
 - [14:55:56 재시작] b331134(ws5 반대 방향·복귀) + a6cc62e(역질의 대기 중 길안내 음성 보류·10초 재질문·동의 전 사진 채택), PHONE_MODE=sim·AUTO_CALL=1·DISPATCH_RELAY=1, pytest 250. 재시작 전부터 안경 끊김(14:53 키 SOS 직후) → 재연결 대기. DEMO-004(키, 실수)는 sim 통화·역질의·출동 알림·요약까지 정상 완료 후 재시작. 키 SOS 대피 길안내 동등화는 커밋(다음 재시작)
 - [15:2x 실내 발표 자동 시연] ws7 `uv run python scripts/auto_demo.py` 공유 서버 1회 PASS(DEMO-001, 134.5초): 454m/120초 GPS 재생·CU→주소판 역질의 answered('건물번호 10')·모의 통화 SIM completed·출동 알림·통화 요약 3줄·도착 confirmed, 네 역할 음성 26개 순차 재생, 실발신 0. 증거 runtime/auto_demo/shared-*. 요약 1줄째에 같은 문장이 2·3줄째와 겹침(ws4 요약 다듬기 여지)
+- [15:4x] 실전화 시연 모드 재시작(15:43:46, PHONE_MODE=agora_bridge·AUTO_CALL=1 5초·DISPATCH=1). ws7 안경 자동 시연 `uv run python scripts/auto_demo.py --glasses` 커밋 e12ce13(격리 19/19, 공유 서버 0건) — 실안경 회차는 실전화 시연 끝·PHONE_MODE=sim 복구·사람 신호 뒤
