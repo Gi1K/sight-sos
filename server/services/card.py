@@ -5,7 +5,7 @@ import re
 import unicodedata
 from datetime import datetime, timedelta, timezone
 
-from server.core.models import Facility, GpsFix, RegistryMatch, SituationCard, VisualObservation
+from server.core.models import Facility, GpsFix, OcrText, RegistryMatch, SituationCard, VisualObservation
 
 KST = timezone(timedelta(hours=9))
 BRAND_ALIASES = (
@@ -26,6 +26,44 @@ def sanitize(text: str, max_len: int = 60) -> str:
 
 def _compact(text: str) -> str:
     return re.sub(r"[\s-]+", "", text).casefold()
+
+
+_BRAND_PREFIX = re.compile(
+    r"^(?:" + "|".join(
+        r"[ -]*".join(map(re.escape, alias))
+        for alias in sorted({_compact(alias) for group in BRAND_ALIASES for alias in group}, key=len, reverse=True)
+    ) + r")(?![A-Za-z0-9])",
+    re.IGNORECASE,
+)
+
+
+def _without_unconfirmed_branch(obs: VisualObservation, match: RegistryMatch | None) -> VisualObservation:
+    if match is not None or not obs.readable:
+        return obs
+
+    brands: dict[str, OcrText] = {}
+    retained = []
+    for item in obs.texts[:5]:
+        text = sanitize(item.text)
+        brand = _BRAND_PREFIX.match(text)
+        if brand:
+            label = brand.group()
+            key = _compact(label)
+            if key not in brands:
+                observation = OcrText(text=label, confidence=item.confidence)
+                brands[key] = observation
+                retained.append(observation)
+        elif (obs.purpose == "evidence" and item.confidence != "low"
+              and re.fullmatch(r"[0-9]{1,5}(?:-[0-9]{1,5})?", text)):
+            # Evidence OCR can include a building number separate from the store sign.
+            retained.append(OcrText(text=text, confidence=item.confidence))
+
+    if not brands:
+        return obs
+    if not any(item.confidence != "low" for item in retained):
+        return obs.model_copy(update={"texts": retained, "summary": "판독 불가", "readable": False})
+    summary = sanitize(f"{' / '.join(item.text for item in retained)} · 지점명 미확인")
+    return obs.model_copy(update={"texts": retained, "summary": summary})
 
 
 def _distance(fix: GpsFix, facility: Facility) -> float:
@@ -95,9 +133,15 @@ def apply_observation(
     history = sorted(by_request.values(), key=lambda item: item.captured_at)[-5:]
     latest = history[-1]
     match = match_registry(latest, fix, facilities)
+    if fix is not None and facilities:
+        # Only downgrade a branch after a registry comparison was possible.
+        history[-1] = _without_unconfirmed_branch(latest, match)
+        for index, item in enumerate(history[:-1]):
+            if item.request_id == obs.request_id:
+                history[index] = _without_unconfirmed_branch(item, match_registry(item, fix, facilities))
     return card.model_copy(update={
         "location": fix,
-        "visual": latest,
+        "visual": history[-1],
         "visual_history": history,
         "official_registry_match": match,
         "estimated_address": estimate_address(fix, match, facilities),

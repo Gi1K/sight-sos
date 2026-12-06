@@ -109,6 +109,35 @@ def test_partial_ocr_evidence_and_summary_cannot_complete_a_match():
     assert match_registry(obs, FIX, FACILITIES) is None
 
 
+@pytest.mark.parametrize("labels", [("세븐일레븐", "메트로광장점"), ("세븐일레븐 메트로광장점",)])
+def test_registry_miss_keeps_only_observed_brand_in_card_and_speech(labels):
+    obs = _ocr(*labels).model_copy(update={"summary": "세븐일레븐 메트로광장점"})
+    card = apply_observation(_card(), obs, FIX, FACILITIES)
+    assert card.official_registry_match is None
+    assert card.visual.readable and [item.text for item in card.visual.texts] == ["세븐일레븐"]
+    assert card.visual.summary == "세븐일레븐 · 지점명 미확인"
+    assert card.visual_history == [card.visual]
+    assert "세븐일레븐" in card_summary_for_wearer(card, "ko")
+    assert "광장점" not in card_summary_for_wearer(card, "ko")
+    assert "광장점" not in card_to_prompt_block(card, "ko", CAPTURED_AT)
+
+
+@pytest.mark.parametrize("fix, facilities", [(None, FACILITIES), (FIX, [])])
+def test_unavailable_registry_comparison_keeps_ocr_separate_from_match(fix, facilities):
+    obs = _fixture("seven")
+    card = apply_observation(_card(), obs, fix, facilities)
+    assert card.visual == obs
+    assert [item.text for item in card.visual.texts] == ["세븐일레븐", "메트로칸점"]
+    assert card.official_registry_match is None
+
+
+def test_unmatched_store_does_not_remove_separately_read_evidence_number():
+    obs = _ocr("10", "세븐일레븐 메트로광장점").model_copy(update={"purpose": "evidence"})
+    card = apply_observation(_card(), obs, FIX, FACILITIES)
+    assert [item.text for item in card.visual.texts] == ["10", "세븐일레븐"]
+    assert card.official_registry_match is None
+
+
 def test_captured_at_controls_newest_observation_and_history():
     card = _card()
     for i in [1, 6, 5, 4, 3, 2]:
