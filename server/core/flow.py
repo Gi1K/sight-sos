@@ -464,6 +464,7 @@ class _Navigation:
     incident: Incident
     target: Facility
     route: tmap.Route | None = None
+    route_id: str | None = None
     lookup: asyncio.Task[None] | None = None
     route_unavailable: bool = False
     off_route_fixes: int = 0
@@ -477,6 +478,24 @@ _navigation: _Navigation | None = None
 
 def _current_navigation(run: _Navigation) -> bool:
     return _navigation is run and state.incident is run.incident
+
+
+def nav_route_view() -> dict:
+    """Only expose the current incident's usable route to read-only maps."""
+    inc = state.incident
+    target = inc.nav.target if inc else None
+    run = _navigation
+    view = {
+        "incident_id": inc.incident_id if inc else None,
+        "place_id": target.id if target else None,
+        "route_id": None,
+        "coordinates": [],
+    }
+    if (inc and target and inc.nav.status == "active" and settings.NAV_MODE != "static"
+            and run and _current_navigation(run) and run.target.id == target.id
+            and run.lookup is None and run.route is not None):
+        view.update(route_id=run.route_id, coordinates=run.route.points)
+    return view
 
 
 def _usable_nav_fix(fix: GpsFix) -> bool:
@@ -568,6 +587,7 @@ async def _fetch_navigation_route(run: _Navigation, fix: GpsFix) -> None:
         return
 
     run.route = route
+    run.route_id = uuid.uuid4().hex if route else None
     run.route_unavailable = route is None
     run.last_guidance = None
     incident_log("navigation_route_ready" if route else "navigation_route_unavailable",
