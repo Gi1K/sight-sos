@@ -1,7 +1,6 @@
 """core.flow — 모든 흐름의 단일 진입점 (docs/03_CONTRACTS.md §7 L). 카드는 여기서만 바뀐다.
 
-지금은 최소판(L3): 모든 시그니처가 동작하고 안전한 기본값과 로그를 남긴다.
-완성(L4 흐름, L5 역질의)은 lead가 docs/briefs/L-lead.md 2단계대로 채운다.
+L4 흐름(SOS·사진·전화)과 L5 역질의는 lead, 길안내 함수(start_navigation·on_gps 진행·confirm_arrival)는 ws5 소유.
 다른 레인은 이 함수들만 부른다.
 """
 import asyncio
@@ -56,14 +55,80 @@ def current_gps() -> GpsFix | None:
     return state.last_gps
 
 
+# ───────────── 백그라운드 작업 ─────────────
+CAPTURE_TIMEOUT_S = 15.0
+EVIDENCE_TIMEOUT_S = 60.0
+EVIDENCE_CAPTURE_TIMEOUT_S = 25.0
+_tasks: set[asyncio.Task] = set()
+_CALL_FAILED = ("failed", "busy", "no-answer", "canceled", "rejected")
+
+
+def _spawn(coro, name: str) -> asyncio.Task:
+    """느린 일은 백그라운드로. 예외는 삼키지 않고 로그로 남긴다."""
+    task = asyncio.create_task(coro, name=name)
+    _tasks.add(task)
+
+    def _done(t: asyncio.Task) -> None:
+        _tasks.discard(t)
+        if not t.cancelled() and t.exception():
+            log.error("background task %s failed", name, exc_info=t.exception())
+            incident_log("task_failed", task=name, error=type(t.exception()).__name__)
+    task.add_done_callback(_done)
+    return task
+
+
+def _en() -> bool:
+    return settings.DEMO_LANG == "en"
+
+
+def _sanitize(text: str | None) -> str | None:
+    if not text:
+        return None
+    try:
+        from server.services.card import sanitize
+        out = sanitize(text)
+    except ModuleNotFoundError:
+        out = " ".join(text.split())[:60]
+    return out or None
+
+
+def _facilities() -> list[Facility]:
+    try:
+        from server.services.facilities import load_facilities
+        return load_facilities()
+    except Exception:
+        log.exception("load_facilities failed")
+        return []
+
+
+async def _fill_address_fallback(inc: Incident) -> None:
+    """시설 주소 추정이 없을 때 TMAP 역지오코딩(A04)으로 '… 부근' (CR 11:53, 승인)."""
+    rg = getattr(tmap, "reverse_geocode", None)
+    fix = inc.card.location
+    if rg is None or fix is None or inc.card.estimated_address:
+        return
+    try:
+        addr = await rg(fix)
+    except Exception:
+        log.exception("reverse_geocode failed")
+        return
+    addr = _sanitize(addr)
+    if addr and state.incident is inc and not inc.card.estimated_address:
+        inc.card.estimated_address = f"{addr} 부근"
+        _touch_card()
+        incident_log("card", version=inc.card.session_version, estimated_address=inc.card.estimated_address,
+                     basis="tmap_reverse_geocode")
+
+
 # ───────────── 안경 ─────────────
 async def on_glasses_message(msg: dict) -> None:
     t = msg.get("type")
     if t == "hello":
         state.glasses_connected = True
         await hub.send_glasses_json({"type": "hello_ack", "incident_id": state.incident.incident_id if state.incident else None})
-        await hub.hud(["SIGHT SOS", "대기 중", ""])
-        # L4: GLASSES_AUDIO가 bridge|browser면 agora_agents.start_agent_a()
+        await hub.hud(["SIGHT SOS", "Standing by" if _en() else "대기 중", ""])
+        if settings.GLASSES_AUDIO in ("bridge", "browser") and not state.agent_a_id:
+            _spawn(_start_agent_a(), "start_agent_a")
     elif t == "gps":
         try:
             await on_gps(GpsFix(lat=float(msg["lat"]), lng=float(msg["lng"]), accuracy_m=msg.get("accuracy_m"),
@@ -73,11 +138,54 @@ async def on_glasses_message(msg: dict) -> None:
     elif t == "sos":
         await start_sos(None, "key")
     elif t == "capture_done":
-        if not msg.get("ok", True) and state.incident:
-            state.incident.capture_status = "failed"
-            incident_log("capture_failed", error=msg.get("error"))
+        if not msg.get("ok", True):
+            await _on_capture_failed(str(msg.get("request_id") or ""), str(msg.get("error") or "")[:80])
     elif t == "log":
         log.info("glasses: %s", str(msg.get("msg"))[:200])
+
+
+async def _start_agent_a() -> None:
+    try:
+        from server.services import agora_agents
+    except ModuleNotFoundError:
+        log.warning("agora_agents 없음: 에이전트 A를 띄우지 못함")
+        return
+    agent_id = await agora_agents.start_agent_a()
+    state.agent_a_id = agent_id
+    incident_log("agent_a_started", agent_id=agent_id, mode=settings.GLASSES_AUDIO)
+
+
+async def _on_capture_failed(request_id: str, error: str) -> None:
+    inc = state.incident
+    if not inc:
+        return
+    ev = next((e for e in inc.evidence if e.observation_request_id == request_id), None)
+    if ev:
+        if ev.status == "capturing":
+            ev.status = "failed"
+            incident_log("evidence_failed", request_id=ev.request_id, error=error)
+            await tell_agent_b(inc.incident_id, "Couldn't confirm it from a photo." if _en() else "사진으로는 확인이 안 돼요.")
+        return
+    if request_id in ("", inc.capture_request_id) and inc.capture_status == "pending":
+        await _proceed_without_photo(inc, reason=error or "capture_failed")
+
+
+async def _proceed_without_photo(inc: Incident, reason: str) -> None:
+    """사진이 없으면 시각 정보 없이 진행 (L4). 사실 그대로 말한다."""
+    if state.incident is not inc or inc.capture_status != "pending":
+        return
+    inc.capture_status = "failed"
+    incident_log("capture_failed", reason=reason)
+    await hub.hud(["Photo not received" if _en() else "사진 못 받음", "Location only" if _en() else "위치로 계속", ""], "warn")
+    if inc.call.status == "none" and inc.pending_question is None:
+        inc.pending_question = "call_consent"
+        await announce("I couldn't get the photo, so I'll go on with your location. Shall I place the test report call?"
+                       if _en() else "사진을 받지 못했어요. 위치 정보로 계속할게요. 테스트 신고 전화를 걸까요?")
+
+
+async def _capture_timeout(inc: Incident) -> None:
+    await asyncio.sleep(CAPTURE_TIMEOUT_S)
+    await _proceed_without_photo(inc, reason="timeout")
 
 
 async def start_sos(statement: str | None, trigger: str) -> Incident:
@@ -87,19 +195,32 @@ async def start_sos(statement: str | None, trigger: str) -> Incident:
         state.seq += 1
         ts = now_ms()
         iid = f"DEMO-{state.seq:03d}"
-        stmt = (statement or "").strip()[:60] or None  # L4: card.sanitize 적용
-        card = SituationCard(incident_id=iid, created_at=ts, updated_at=ts, location=current_gps(),
+        stmt = _sanitize(statement)
+        fix = current_gps()
+        address = None
+        if fix:
+            try:
+                from server.services.card import estimate_address
+                address = estimate_address(fix, None, _facilities())
+            except ModuleNotFoundError:
+                pass
+        card = SituationCard(incident_id=iid, created_at=ts, updated_at=ts, location=fix, estimated_address=address,
                              user_statement=stmt, statement_timestamp=ts if stmt else None)
         mode = settings.PHONE_MODE if settings.PHONE_MODE in ("agora_bridge", "browser") else "agora_bridge"
         req = uuid.uuid4().hex[:8]
-        state.incident = Incident(incident_id=iid, seq=state.seq, started_at=ts,
-                                  trigger=trigger if trigger in ("voice", "key", "manual") else "manual",
-                                  capture_request_id=req, card=card, call=CallState(mode=mode))
-    incident_log("sos", trigger=trigger, statement=stmt)
-    await hub.hud(["SOS 시작", "사진·위치 확인 중", ""], "warn")
-    await hub.send_glasses_json({"type": "capture", "request_id": req, "purpose": "initial"})
-    # L4: 15초 안에 사진이 없으면 시각 정보 없이 진행
-    return state.incident
+        inc = Incident(incident_id=iid, seq=state.seq, started_at=ts,
+                       trigger=trigger if trigger in ("voice", "key", "manual") else "manual",
+                       capture_request_id=req, card=card, call=CallState(mode=mode))
+        state.incident = inc
+    incident_log("sos", trigger=trigger, statement=stmt, location=fix.model_dump() if fix else None)
+    incident_log("card", version=card.session_version, estimated_address=address)
+    await hub.hud(["SOS started" if _en() else "SOS 시작", "Checking photo" if _en() else "사진·위치 확인 중", ""], "warn")
+    sent = await hub.send_glasses_json({"type": "capture", "request_id": req, "purpose": "initial"})
+    incident_log("capture", request_id=req, purpose="initial", sent=sent)
+    _spawn(_capture_timeout(inc), "capture_timeout")
+    if not address:
+        _spawn(_fill_address_fallback(inc), "address_fallback")
+    return inc
 
 
 async def on_gps(fix: GpsFix) -> None:
@@ -110,11 +231,76 @@ async def on_gps(fix: GpsFix) -> None:
 
 
 async def on_photo(request_id: str, path: str, captured_at: int, source: str) -> None:
-    inc = state.incident
-    if inc:
-        inc.capture_status = "received"
-    incident_log("photo", request_id=request_id, path=path, captured_at=captured_at, source=source)
-    # L4: vlm.analyze_photo → card.apply_observation → _touch_card → announce("…전화 걸까요?") / purpose=evidence면 L5
+    from server.services import card, vlm
+
+    async with state.lock:
+        inc = state.incident
+        if inc is None or any(item.request_id == request_id for item in inc.card.visual_history):
+            return
+        evidence = next((item for item in inc.evidence if item.observation_request_id == request_id), None)
+        if evidence is not None and evidence.status != "capturing":
+            return
+        first_capture = evidence is None and inc.capture_request_id == request_id
+        if first_capture:
+            if inc.capture_status in ("received", "analyzed"):
+                return
+            inc.capture_status = "received"
+        purpose = "evidence" if evidence is not None else "initial"
+        incident_log("photo", request_id=request_id, path=path, captured_at=captured_at, source=source, purpose=purpose)
+
+    obs = await vlm.analyze_photo(path, request_id, captured_at, source, purpose)
+
+    async with state.lock:
+        if state.incident is not inc or any(item.request_id == request_id for item in inc.card.visual_history):
+            return
+        if evidence is not None and evidence.status != "capturing":
+            return
+        fix = current_gps() or inc.card.location
+        inc.card = card.apply_observation(inc.card, obs, fix, _facilities())
+        if first_capture:
+            inc.capture_status = "failed" if obs.summary == "판독 실패" else "analyzed"
+        if evidence is not None:
+            evidence.status = "answered"
+        _touch_card()
+
+        fresh = next((item for item in inc.card.visual_history if item.request_id == request_id), None)
+        match = inc.card.official_registry_match
+        incident_log("card", request_id=request_id, version=inc.card.session_version, purpose=purpose,
+                     readable=fresh.readable if fresh else False, summary=fresh.summary if fresh else None,
+                     latency_ms=obs.latency_ms, registry=match.name if match else None,
+                     estimated_address=inc.card.estimated_address)
+        if not inc.card.estimated_address:
+            _spawn(_fill_address_fallback(inc), "address_fallback")
+
+        if evidence is not None:
+            sentence = _observed_sentence(fresh) if fresh is not None else (
+                "Couldn't confirm it from the photo." if _en() else "사진으로는 확인이 안 돼요."
+            )
+            incident_log("evidence_done", request_id=evidence.request_id, status=evidence.status, said=sentence,
+                         round_trip_ms=now_ms() - evidence.asked_at)
+        else:
+            if inc.card.visual is None or inc.card.visual.request_id != request_id:
+                return
+            sentence = card.card_summary_for_wearer(inc.card, settings.DEMO_LANG)
+            offer_call = first_capture and inc.call.status == "none" and inc.pending_question is None
+            if offer_call:
+                inc.pending_question = "call_consent"
+                sentence += " Shall I place the test report call?" if _en() else " 테스트 신고 전화를 걸까요?"
+
+    if evidence is not None:
+        await tell_agent_b(inc.incident_id, sentence)
+        return
+    if offer_call:
+        await hub.hud(["Photo checked" if _en() else "사진 확인됨", "Call test line?" if _en() else "신고 전화 걸까요?", ""], "info")
+    await announce(sentence)
+
+
+def _observed_sentence(obs) -> str:
+    texts = [t.text for t in obs.texts if t.confidence != "low"][:3]
+    seen = _sanitize(", ".join(texts)) if texts else None
+    if not obs.readable or not seen:
+        return "Couldn't confirm it from the photo." if _en() else "사진으로는 확인이 안 돼요."
+    return f"The photo just taken shows {seen}." if _en() else f"방금 찍은 사진에 {seen} 글자가 보였어요."
 
 
 # ───────────── 전화 ─────────────
@@ -123,14 +309,62 @@ async def request_call(consent: bool) -> CallState:
     if not inc:
         return CallState(mode="agora_bridge")
     if not consent:
+        if inc.pending_question == "call_consent":
+            inc.pending_question = None
+        incident_log("call_declined")
         return inc.call
-    if inc.call.status in ("none", "failed", "busy", "no-answer", "canceled", "rejected"):
+    if inc.pending_question == "call_consent":
+        inc.pending_question = None
+    if inc.call.status in ("none",) + _CALL_FAILED:
         inc.call.status = "requested"
+        inc.call.hangup_cause = None
         inc.call.updated_at = now_ms()
         _touch_card()
-        incident_log("call_requested")
-        # L4: phone_call.place_call(inc) + 길안내 제안
+        incident_log("call_requested", mode=inc.call.mode)
+        await hub.hud(["Calling test line" if _en() else "테스트 신고 발신", "", ""], "warn")
+        _spawn(_place_call(inc), "place_call")
+        await _offer_navigation(inc)
     return inc.call
+
+
+async def _place_call(inc: Incident) -> None:
+    try:
+        from server.services import phone_call
+    except ModuleNotFoundError:
+        log.warning("phone_call 없음: 발신하지 못함")
+        await on_call_status(inc.call.call_id or "none", "failed", "phone_module_missing")
+        return
+    try:
+        result = await phone_call.place_call(inc)
+    except Exception as e:
+        log.exception("place_call failed")
+        await on_call_status(inc.call.call_id or "none", "failed", type(e).__name__)
+        return
+    if state.incident is not inc:
+        return
+    inc.call.call_id = result.call_id or inc.call.call_id
+    inc.call.agent_b_id = result.agent_b_id or inc.call.agent_b_id
+    inc.call.mode = result.mode
+    incident_log("call_placed", call_id=inc.call.call_id, agent_b_id=inc.call.agent_b_id, status=result.status)
+    if inc.call.status == "requested" and result.status != "requested":
+        await on_call_status(inc.call.call_id or "none", result.status, result.hangup_cause)
+
+
+async def _offer_navigation(inc: Incident) -> None:
+    if inc.nav.status != "none":
+        return
+    places = await find_help_places()
+    if not places:
+        return
+    inc.nav.candidates = [f for f, _ in places]
+    inc.nav.status = "candidates"
+    _touch_card()
+    f, d = places[0]
+    if inc.pending_question is None:
+        inc.pending_question = "nav_consent"
+    incident_log("nav_offer", candidates=[(c.id, c.name, round(m)) for c, m in places])
+    await announce(f"I'm placing the call. The nearest safe place is {f.name}, about {round(d)} meters away. Shall I guide you?"
+                   if _en() else f"전화를 걸고 있어요. 가장 가까운 안심지킴이집은 {f.name}, {round(d)}미터예요. 안내할까요?")
 
 
 async def on_call_status(call_id: str, status: str, hangup_cause: str | None = None) -> None:
@@ -138,14 +372,48 @@ async def on_call_status(call_id: str, status: str, hangup_cause: str | None = N
     if not inc:
         return
     allowed = {"queued", "initiated", "ringing", "in-progress", "completed", "busy", "no-answer", "failed", "canceled", "rejected"}
+    prev = inc.call.status
     if status in allowed:
         inc.call.status = status  # type: ignore[assignment]
-    inc.call.call_id = inc.call.call_id or call_id
+    if call_id and call_id != "none":
+        inc.call.call_id = inc.call.call_id or call_id
     inc.call.hangup_cause = hangup_cause
     inc.call.updated_at = now_ms()
     _touch_card()
     incident_log("call_status", call_id=call_id, status=status, hangup_cause=hangup_cause)
-    # L4: in-progress → announce("전화가 연결됐어요"), 실패류 → announce("전화 연결에 실패했어요"), HUD 한 줄
+    if status == prev:
+        return
+    en = _en()
+    if status == "ringing":
+        await hub.hud(["Test call ringing" if en else "신고 전화 연결 중", "", ""], "warn")
+    elif status == "in-progress":
+        await hub.hud(["Test call connected" if en else "신고 전화 연결됨", "", ""], "info")
+        await announce("The call is connected. I'm passing on your situation." if en
+                       else "전화가 연결됐어요. 상황을 전하고 있어요.")
+    elif status in _CALL_FAILED:
+        await hub.hud(["Call failed" if en else "전화 연결 실패", "", ""], "warn")
+        await announce("The call couldn't be connected." if en else "전화 연결에 실패했어요.")
+    elif status == "completed":
+        await hub.hud(["Call ended" if en else "신고 전화 종료", "", ""], "info")
+        await announce("The test call has ended." if en else "신고 전화가 끝났어요.")
+        _spawn(_save_agent_b_history(inc), "save_b_history")
+
+
+async def _save_agent_b_history(inc: Incident) -> None:
+    """통화 종료 시 B 대화 이력 저장 (L6). agora_agents.history가 있을 때만."""
+    if not inc.call.agent_b_id:
+        return
+    try:
+        from server.services import agora_agents
+    except ModuleNotFoundError:
+        return
+    hist = getattr(agora_agents, "history", None)
+    if hist is None:
+        return
+    data = await hist(inc.call.agent_b_id)
+    LOG_DIR.mkdir(parents=True, exist_ok=True)
+    (LOG_DIR / f"{inc.incident_id}_agent_b_history.json").write_text(json.dumps(data, ensure_ascii=False, indent=1))
+    incident_log("agent_b_history_saved", agent_b_id=inc.call.agent_b_id)
 
 
 # ───────────── 길안내 ─────────────
@@ -417,29 +685,91 @@ def card_view(incident_id: str, latest: bool = False) -> dict:
     return {"card": card, "ages": ages}
 
 
+_EVIDENCE_KIND_KO = {"building_number": "건물번호", "sign": "간판", "surroundings": "주변 모습"}
+_EVIDENCE_KIND_EN = {"building_number": "the building number", "sign": "the sign", "surroundings": "the surroundings"}
+
+
 async def request_evidence(incident_id: str, kind: str) -> dict:
     inc = state.incident
     if not settings.EVIDENCE_ENABLED or not inc or inc.incident_id != incident_id:
-        return {"ok": False, "say": "그건 아직 확인이 안 됐어요."}
+        return {"ok": False, "say": "That hasn't been confirmed yet." if _en() else "그건 아직 확인이 안 됐어요."}
+    open_req = next((e for e in inc.evidence if e.status in ("asked_wearer", "capturing")), None)
+    if open_req:
+        return {"ok": True, "say": "I'm already checking with them." if _en() else "지금 본인한테 확인하고 있어요.",
+                "request_id": open_req.request_id}
     kind = kind if kind in ("building_number", "sign", "surroundings") else "surroundings"
     req = EvidenceRequest(request_id=uuid.uuid4().hex[:8], kind=kind, asked_at=now_ms(), status="asked_wearer")
     inc.evidence.append(req)
     inc.pending_question = "evidence_consent"
     incident_log("evidence_requested", kind=kind, request_id=req.request_id)
-    # L5: announce("전화 상대가 …를 묻고 있어요. 안전하다면 지금 보이는 쪽을 한 번 찍어도 될까요?"), 60초 만료
-    return {"ok": True, "say": "잠깐만요, 본인한테 확인해 볼게요.", "request_id": req.request_id}
+    _spawn(_evidence_flow_ask(inc, req), "evidence_ask")
+    _spawn(_evidence_expire(inc, req), "evidence_expire")
+    return {"ok": True, "say": "Hold on, I'll check with them." if _en() else "잠깐만요, 본인한테 확인해 볼게요.",
+            "request_id": req.request_id}
+
+
+async def _evidence_flow_ask(inc: Incident, req: EvidenceRequest) -> None:
+    en = _en()
+    what = (_EVIDENCE_KIND_EN if en else _EVIDENCE_KIND_KO)[req.kind]
+    await hub.hud(["Caller asks" if en else "전화 상대 질문", f"{what} 확인" if not en else f"About {what}"[:16],
+                   "OK to take photo?" if en else "찍어도 될까요?"], "warn")
+    # 되돌아가기·위협 대상 촬영 요구 금지
+    await announce(f"The person on the call is asking about {what}. If it's safe, may I take one photo of what you see now?"
+                   if en else f"전화 상대가 {what}를 묻고 있어요. 안전하다면 지금 보이는 쪽을 한 번 찍어도 될까요?",
+                   priority="INTERRUPT")
+
+
+async def _evidence_expire(inc: Incident, req: EvidenceRequest) -> None:
+    await asyncio.sleep(EVIDENCE_TIMEOUT_S)
+    if state.incident is not inc or req.status != "asked_wearer":
+        return
+    req.status = "expired"
+    if inc.pending_question == "evidence_consent":
+        inc.pending_question = None
+    incident_log("evidence_expired", request_id=req.request_id)
+    await tell_agent_b(inc.incident_id, "It can't be confirmed right now." if _en() else "지금은 확인이 안 돼요.")
 
 
 async def answer_evidence_request(consent: bool) -> dict:
     inc = state.incident
     pending = next((e for e in reversed(inc.evidence) if e.status == "asked_wearer"), None) if inc else None
     if not pending:
-        return {"ok": False, "say": "지금 확인할 요청이 없어요."}
-    pending.status = "capturing" if consent else "declined"
-    inc.pending_question = None
+        return {"ok": False, "say": "There's nothing to check right now." if _en() else "지금 확인할 요청이 없어요."}
+    if inc.pending_question == "evidence_consent":
+        inc.pending_question = None
     incident_log("evidence_answer", consent=consent, request_id=pending.request_id)
-    # L5: 동의 → capture(purpose=evidence), 거절 → tell_agent_b("본인이 지금은 확인하기 어렵대요.")
-    return {"ok": True, "say": "고마워요. 지금 보이는 쪽을 찍을게요." if consent else "알겠어요. 무리하지 마세요."}
+    if not consent:
+        pending.status = "declined"
+        await hub.hud(["", "", ""], "info")
+        _spawn(tell_agent_b(inc.incident_id, "They said it's hard to check right now." if _en()
+                            else "본인이 지금은 확인하기 어렵대요."), "evidence_declined")
+        return {"ok": True, "say": "Okay, don't push yourself." if _en() else "알겠어요. 무리하지 마세요."}
+    pending.status = "capturing"
+    pending.observation_request_id = uuid.uuid4().hex[:8]
+    sent = await hub.send_glasses_json({"type": "capture", "request_id": pending.observation_request_id,
+                                        "purpose": "evidence"})
+    incident_log("capture", request_id=pending.observation_request_id, purpose="evidence", sent=sent)
+    await hub.hud(["Taking photo" if _en() else "촬영 중", "", ""], "info")
+    _spawn(_evidence_capture_timeout(inc, pending), "evidence_capture_timeout")
+    return {"ok": True, "say": "Thanks. I'll take a photo of what's in front of you." if _en()
+            else "고마워요. 지금 보이는 쪽을 찍을게요."}
+
+
+async def _evidence_capture_timeout(inc: Incident, req: EvidenceRequest) -> None:
+    await asyncio.sleep(EVIDENCE_CAPTURE_TIMEOUT_S)
+    if state.incident is inc and req.status == "capturing":
+        await _on_capture_failed(req.observation_request_id or "", "timeout")
+
+
+async def _finish_evidence(inc: Incident, req: EvidenceRequest, obs) -> None:
+    if req.status != "capturing":
+        return
+    sentence = _observed_sentence(obs)
+    req.status = "answered" if obs.readable and obs.texts else "failed"
+    incident_log("evidence_done", request_id=req.request_id, status=req.status, said=sentence,
+                 round_trip_ms=now_ms() - req.asked_at)
+    await tell_agent_b(inc.incident_id, sentence)
+    await announce("Thanks. I passed it on to the call." if _en() else "고마워요. 전화 상대에게 전했어요.")
 
 
 # ───────────── 말하기 ─────────────

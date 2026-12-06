@@ -1,0 +1,164 @@
+"""lead L4/L5: SOS(15초 타임아웃)·전화(place_call·상태 알림)·역질의(동의/거절/60초 만료)."""
+import asyncio
+import sys
+import types
+
+import pytest
+
+from server.config import settings
+from server.core import flow, hub
+from server.core.models import CallState
+from server.core.state import state
+
+
+@pytest.fixture
+def env(monkeypatch, tmp_path):
+    said, told, sent, huds = [], [], [], []
+
+    async def announce(text, priority="APPEND"):
+        said.append(text)
+
+    async def tell_b(incident_id, text):
+        told.append(text)
+
+    async def send(msg):
+        sent.append(msg)
+        return True
+
+    async def hud(lines, level="info"):
+        huds.append(lines)
+
+    monkeypatch.setattr(flow, "announce", announce)
+    monkeypatch.setattr(flow, "tell_agent_b", tell_b)
+    monkeypatch.setattr(hub, "send_glasses_json", send)
+    monkeypatch.setattr(hub, "hud", hud)
+    monkeypatch.setattr(flow, "LOG_DIR", tmp_path)
+    monkeypatch.setattr(flow, "_navigation", None)
+    monkeypatch.setattr(settings, "GPS_MODE", "mock")
+    monkeypatch.setattr(settings, "MOCK_LAT", 37.50685148)
+    monkeypatch.setattr(settings, "MOCK_LNG", 127.05979309)
+    monkeypatch.setattr(settings, "DEMO_LANG", "ko")
+    monkeypatch.setattr(settings, "EVIDENCE_ENABLED", True)
+    monkeypatch.setattr(flow.tmap, "reverse_geocode", None, raising=False)
+    monkeypatch.setattr(state, "incident", None)
+    yield types.SimpleNamespace(said=said, told=told, sent=sent, huds=huds, tmp=tmp_path)
+    for t in list(flow._tasks):
+        t.cancel()
+
+
+async def _settle():
+    for _ in range(5):
+        await asyncio.sleep(0)
+
+
+async def test_sos_sends_capture_and_times_out_without_photo(env, monkeypatch):
+    monkeypatch.setattr(flow, "CAPTURE_TIMEOUT_S", 0.01)
+    inc = await flow.start_sos("누가 {따라와} <요>", "voice")
+    assert inc.card.user_statement == "누가 따라와 요"
+    assert inc.card.estimated_address and inc.card.estimated_address.endswith("부근")
+    assert env.sent[0] == {"type": "capture", "request_id": inc.capture_request_id, "purpose": "initial"}
+    assert (await flow.start_sos(None, "key")) is inc  # 중복 생성 금지
+    await asyncio.sleep(0.05)
+    assert inc.capture_status == "failed"
+    assert inc.pending_question == "call_consent"
+    assert "사진을 받지 못했어요" in env.said[-1]
+    assert (env.tmp / f"{inc.incident_id}.jsonl").exists()
+
+
+async def test_call_needs_consent_then_places_and_offers_nav(env, monkeypatch):
+    placed = []
+
+    async def place_call(incident):
+        placed.append(incident.incident_id)
+        return CallState(mode="agora_bridge", status="queued", call_id="c1", agent_b_id="b1")
+
+    monkeypatch.setitem(sys.modules, "server.services.phone_call", types.SimpleNamespace(place_call=place_call))
+    inc = await flow.start_sos(None, "key")
+    assert (await flow.request_call(False)).status == "none" and not placed
+    call = await flow.request_call(True)
+    assert call.status == "requested"
+    await _settle()
+    assert placed == [inc.incident_id]
+    assert inc.call.call_id == "c1" and inc.call.agent_b_id == "b1" and inc.call.status == "queued"
+    assert inc.nav.status == "candidates" and inc.pending_question == "nav_consent"
+    assert any("안내할까요" in s for s in env.said)
+    v = inc.card.session_version
+    await flow.request_call(True)  # 진행 중이면 다시 걸지 않는다
+    await _settle()
+    assert placed == [inc.incident_id]
+
+    await flow.on_call_status("c1", "in-progress")
+    assert env.said[-1].startswith("전화가 연결됐어요")
+    assert inc.card.call_status == "in-progress" and inc.card.session_version > v
+    await flow.on_call_status("c1", "in-progress")  # 같은 상태는 다시 말하지 않음
+    assert env.said[-1].startswith("전화가 연결됐어요") and env.said.count(env.said[-1]) == 1
+    await flow.on_call_status("c1", "no-answer")
+    assert env.said[-1] == "전화 연결에 실패했어요."
+
+
+async def test_call_without_phone_module_fails_honestly(env, monkeypatch):
+    monkeypatch.setitem(sys.modules, "server.services.phone_call", None)  # import → ModuleNotFoundError
+    inc = await flow.start_sos(None, "key")
+    await flow.request_call(True)
+    await _settle()
+    assert inc.call.status == "failed" and inc.call.hangup_cause == "phone_module_missing"
+    assert "전화 연결에 실패했어요." in env.said
+
+
+async def test_evidence_consent_sends_capture(env):
+    inc = await flow.start_sos(None, "key")
+    r = await flow.request_evidence(inc.incident_id, "building_number")
+    assert r["ok"] and r["say"] == "잠깐만요, 본인한테 확인해 볼게요."
+    await _settle()
+    assert "건물번호" in env.said[-1] and "안전하다면" in env.said[-1]
+    assert inc.pending_question == "evidence_consent"
+    again = await flow.request_evidence(inc.incident_id, "sign")
+    assert again["request_id"] == r["request_id"]  # 열린 요청이 있으면 새로 만들지 않음
+
+    ans = await flow.answer_evidence_request(True)
+    assert ans["ok"]
+    ev = inc.evidence[-1]
+    assert ev.status == "capturing" and ev.observation_request_id
+    assert env.sent[-1] == {"type": "capture", "request_id": ev.observation_request_id, "purpose": "evidence"}
+    assert inc.pending_question is None
+
+    # 사진 판독 결과 → B에게 자연스러운 문장 (ws4 on_photo가 부르는 도우미)
+    from server.core.models import OcrText, VisualObservation
+    obs = VisualObservation(request_id=ev.observation_request_id, captured_at=1, source="fixture", purpose="evidence",
+                            texts=[OcrText(text="테헤란로88길 10", confidence="high")], summary="건물번호",
+                            readable=True, model="fake", latency_ms=1)
+    await flow._finish_evidence(inc, ev, obs)
+    assert ev.status == "answered"
+    assert env.told[-1] == "방금 찍은 사진에 테헤란로88길 10 글자가 보였어요."
+
+
+async def test_evidence_decline_and_expire_and_disabled(env, monkeypatch):
+    inc = await flow.start_sos(None, "key")
+    await flow.request_evidence(inc.incident_id, "sign")
+    await flow.answer_evidence_request(False)
+    await _settle()
+    assert inc.evidence[-1].status == "declined"
+    assert env.told[-1] == "본인이 지금은 확인하기 어렵대요."
+    assert (await flow.answer_evidence_request(True))["ok"] is False
+
+    monkeypatch.setattr(flow, "EVIDENCE_TIMEOUT_S", 0.01)
+    await flow.request_evidence(inc.incident_id, "surroundings")
+    await asyncio.sleep(0.05)
+    assert inc.evidence[-1].status == "expired" and inc.pending_question is None
+    assert env.told[-1] == "지금은 확인이 안 돼요."
+
+    assert (await flow.request_evidence("DEMO-999", "sign"))["ok"] is False
+    monkeypatch.setattr(settings, "EVIDENCE_ENABLED", False)
+    r = await flow.request_evidence(inc.incident_id, "sign")
+    assert r == {"ok": False, "say": "그건 아직 확인이 안 됐어요."}
+
+
+async def test_evidence_capture_failure_tells_b(env):
+    inc = await flow.start_sos(None, "key")
+    await flow.request_evidence(inc.incident_id, "building_number")
+    await flow.answer_evidence_request(True)
+    ev = inc.evidence[-1]
+    await flow.on_glasses_message({"type": "capture_done", "request_id": ev.observation_request_id, "ok": False,
+                                   "error": "camera busy"})
+    assert ev.status == "failed"
+    assert env.told[-1] == "사진으로는 확인이 안 돼요."
