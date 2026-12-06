@@ -11,6 +11,7 @@ import uvicorn
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 
 from scripts.fake_glasses import connected, monitored
+from scripts.gps_replay import replay
 from server.config import settings
 from server.core import flow, hub
 from server.core.models import CallState, GpsFix, Incident, SituationCard
@@ -374,3 +375,37 @@ async def test_reroute_voice_is_once_and_nav_voice_switch_keeps_hud(incident, mo
     sent.assert_not_awaited()
     assert incident.nav.status == "arrived_pending_confirm"
     assert hub.last_hud["turn"] == {"dir": "arrive", "dist_m": 0}
+
+
+async def test_gps_replay_wrong_departure_and_recovery(incident, monkeypatch):
+    target = nearest(*START)[-1][0]
+    distance = haversine_m(*START, target.lat, target.lng)
+
+    def point(m):
+        return (START[1] + (target.lng - START[1]) * m / distance,
+                START[0] + (target.lat - START[0]) * m / distance)
+
+    spoken = AsyncMock()
+    frames = []
+    send = hub.hud
+
+    async def record(lines, level="info", **kwargs):
+        frames.append((lines[:], level))
+        await send(lines, level, **kwargs)
+
+    route = AsyncMock(side_effect=walking_route)
+    monkeypatch.setattr(tmap, "route", route)
+    monkeypatch.setattr(flow, "announce", spoken)
+    monkeypatch.setattr(hub, "hud", record)
+    await flow.start_navigation(target.id, announce_intro=False)
+    await until(lambda: incident.nav.status == "active")
+    async with navigation_server() as address:
+        await replay(address, (point(0), point(-35), point(10)), speed=20, accuracy=10, jitter=0)
+        await until(lambda: any(call.args[0] == "맞아요, 이쪽이에요." for call in spoken.await_args_list))
+
+    messages = [call.args[0] for call in spoken.await_args_list]
+    assert messages.count("반대 방향이에요. 뒤로 돌아서 가세요.") == 1
+    assert messages.count("맞아요, 이쪽이에요.") == 1
+    assert any(lines[1:] == ["반대 방향이에요", "뒤로 돌아서 가세요"] and level == "warn" for lines, level in frames)
+    assert sum(lines[1] == "맞아요, 이쪽이에요" for lines, _ in frames) == 1
+    assert route.await_count == 1  # The walk stayed within the lateral off-route threshold.

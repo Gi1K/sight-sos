@@ -2,6 +2,7 @@
 
 import math
 from bisect import bisect_left
+from dataclasses import dataclass
 from functools import lru_cache
 from itertools import pairwise
 from typing import Literal, TypedDict
@@ -19,6 +20,10 @@ HARD_ACCURACY_LIMIT_M = 150.0
 STEP_PASS_MARGIN_M = 3.0
 ADVANCE_NOTICE_M = 30.0
 HUD_TURN_LIMIT_M = 60.0
+DEPARTURE_MOVEMENT_M = 15.0
+REVERSE_ANGLE_DEG = 120.0
+WRONG_WAY_KO = "반대 방향이에요. 뒤로 돌아서 가세요."
+CORRECTED_KO = "맞아요, 이쪽이에요."
 
 TurnDirection = Literal["left", "right", "straight", "uturn", "slight_left", "slight_right", "crosswalk", "arrive"]
 TURN_DIRECTIONS: dict[int, TurnDirection] = {
@@ -51,6 +56,87 @@ def usable_fix(fix: GpsFix) -> bool:
 def degraded_accuracy(fix: GpsFix) -> bool:
     accuracy = fix.accuracy_m
     return accuracy is not None and settings.NAV_MAX_ACCURACY_M < accuracy <= HARD_ACCURACY_LIMIT_M
+
+
+def _distance(start: Coordinate, end: Coordinate) -> float:
+    return haversine_m(start[1], start[0], end[1], end[0])
+
+
+def _bearing(start: Coordinate, end: Coordinate) -> float:
+    delta_lng = math.radians(end[0] - start[0])
+    lat1, lat2 = math.radians(start[1]), math.radians(end[1])
+    east = math.sin(delta_lng) * math.cos(lat2)
+    north = math.cos(lat1) * math.sin(lat2) - math.sin(lat1) * math.cos(lat2) * math.cos(delta_lng)
+    return math.degrees(math.atan2(east, north))
+
+
+def _bearing_gap(first: float, second: float) -> float:
+    return abs((first - second + 180) % 360 - 180)
+
+
+@dataclass(slots=True)
+class DirectionCheck:
+    departure: Coordinate
+    route_bearing: float | None
+    warned: bool = False
+    wrong_way: bool = False
+    departure_checked: bool = False
+    previous_remaining_m: float | None = None
+    initial_remaining_m: float | None = None
+    increasing_fixes: int = 0
+    wrong_anchor: Coordinate | None = None
+    worst_remaining_m: float = 0.0
+
+    @classmethod
+    def start(cls, route: Route, fix: GpsFix, *, warned: bool = False) -> "DirectionCheck":
+        segment = next(((a, b) for a, b in pairwise(route.points) if a != b), None)
+        return cls((fix.lng, fix.lat), _bearing(*segment) if segment else None, warned=warned)
+
+    def pause(self) -> None:
+        self.previous_remaining_m = None
+        self.increasing_fixes = 0
+
+    def update(self, fix: GpsFix, remaining_m: float | None) -> Literal["wrong", "corrected"] | None:
+        position = (fix.lng, fix.lat)
+
+        if self.wrong_way:
+            if remaining_m is not None:
+                self.worst_remaining_m = max(self.worst_remaining_m, remaining_m)
+            turned = False
+            if self.wrong_anchor is not None and self.route_bearing is not None and position != self.wrong_anchor:
+                gap = _bearing_gap(_bearing(self.wrong_anchor, position), self.route_bearing)
+                turned = gap <= 60 and _distance(self.wrong_anchor, position) >= DEPARTURE_MOVEMENT_M
+                if gap >= REVERSE_ANGLE_DEG:
+                    self.wrong_anchor = position
+            if turned or (remaining_m is not None and self.worst_remaining_m - remaining_m >= 5):
+                self.wrong_way = False
+                return "corrected"
+            return None
+        if self.warned:
+            return None
+
+        if self.initial_remaining_m is None:
+            self.initial_remaining_m = remaining_m
+        if (self.previous_remaining_m is not None and remaining_m is not None
+                and remaining_m > self.previous_remaining_m + 1e-3):
+            self.increasing_fixes += 1
+        else:
+            self.increasing_fixes = 0
+        self.previous_remaining_m = remaining_m
+
+        reverse_departure = False
+        if not self.departure_checked and _distance(self.departure, position) >= DEPARTURE_MOVEMENT_M:
+            self.departure_checked = True
+            advanced = (self.initial_remaining_m is not None and remaining_m is not None
+                        and self.initial_remaining_m - remaining_m >= DEPARTURE_MOVEMENT_M)
+            if self.route_bearing is not None and not advanced:
+                reverse_departure = _bearing_gap(_bearing(self.departure, position), self.route_bearing) >= REVERSE_ANGLE_DEG
+        if reverse_departure or self.increasing_fixes >= 3:
+            self.warned = self.wrong_way = True
+            self.wrong_anchor = position if reverse_departure else None
+            self.worst_remaining_m = remaining_m or 0.0
+            return "wrong"
+        return None
 
 
 def _project(

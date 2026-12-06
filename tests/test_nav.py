@@ -81,6 +81,18 @@ def test_off_route_threshold_grows_with_reported_accuracy(sample, target):
     assert not nav.progress(route, gps(position, accuracy=80)).off_route
 
 
+def test_direction_check_warns_after_three_increases_and_recovers_once(sample, target):
+    route = tmap.parse_route(sample, target)
+    check = nav.DirectionCheck.start(route, gps(route.points[0]))
+    point = gps(route.points[0])
+    for remaining in (400, 401, 402, 400, 401, 402):
+        assert check.update(point, remaining) is None
+    assert check.update(point, 403) == "wrong"
+    assert check.update(point, 404) is None
+    assert check.update(point, 399) == "corrected"
+    assert all(check.update(point, remaining) is None for remaining in (408, 409, 410, 411))
+
+
 def test_hud_and_speech_use_tmap_description(sample, target):
     route = tmap.parse_route(sample, target)
     route = replace(route, steps=(route.steps[0], replace(route.steps[1], turn_type=9999), *route.steps[2:]))

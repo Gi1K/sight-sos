@@ -662,6 +662,7 @@ class _Navigation:
     skip_first_voice_step: bool = False
     reroute_voice_pending: bool = False
     arrival_declined: bool = False
+    direction: nav.DirectionCheck | None = None
     speech: set[asyncio.Task[None]] = field(default_factory=set)
 
 
@@ -715,6 +716,7 @@ def _announce_navigation(run: _Navigation, text: str, *, during_status: str | No
 
 async def _publish_navigation(
     run: _Navigation, fix: GpsFix, update: NavUpdate, *, loading: bool = False, intro: str = "",
+    correction: str | None = None,
 ) -> None:
     if not _current_navigation(run) or run.incident.nav.status == "confirmed":
         return
@@ -725,6 +727,8 @@ async def _publish_navigation(
     lang = settings.DEMO_LANG
     en = lang == "en"
     degraded = nav.degraded_accuracy(fix)
+    wrong_way = bool(run.direction and run.direction.wrong_way and not loading
+                     and not update.paused_reason and not update.arrived)
     speech = None
     if loading or update.paused_reason or update.off_route:
         inc.nav.status = "paused"
@@ -749,10 +753,14 @@ async def _publish_navigation(
             })
         else:
             run.last_guidance = update
-            if settings.NAV_VOICE:
+            if settings.NAV_VOICE and not wrong_way and correction is None:
                 speech = nav.guide_voice_line(update, run.voice_cues, lang, announce_new=not run.skip_first_voice_step)
                 if run.voice_cues:
                     run.skip_first_voice_step = False
+    if correction == "wrong":
+        speech = "You're going the opposite way. Turn back." if en else nav.WRONG_WAY_KO
+    elif correction == "corrected":
+        speech = "That's right, this way." if en else nav.CORRECTED_KO
 
     if run.reroute_voice_pending and not degraded and inc.nav.status in ("active", "arrived_pending_confirm"):
         run.reroute_voice_pending = False
@@ -776,14 +784,19 @@ async def _publish_navigation(
         lines = [run.target.name, "Arrival unconfirmed" if en else "도착 미확인", ""]
     else:
         lines = nav.hud_lines(update, lang)
+    if wrong_way:
+        lines = [run.target.name, "Wrong direction" if en else "반대 방향이에요",
+                 "Turn back" if en else "뒤로 돌아서 가세요"]
+    elif correction == "corrected":
+        lines[1] = "This way" if en else "맞아요, 이쪽이에요"
     if degraded and not update.arrived:
-        if run.last_guidance is not None:
+        if run.last_guidance is not None and not wrong_way:
             lines[:2] = nav.hud_lines(run.last_guidance, lang)[:2]
         accuracy_m = round(fix.accuracy_m)
         lines[2] = f"GPS ±{accuracy_m}m" if en else f"위치 오차 큼 · ±{accuracy_m}m"
     status = inc.nav.status
     route_id = run.route_id
-    level = "warn" if status == "paused" and not loading else "nav"
+    level = "warn" if wrong_way or (status == "paused" and not loading) else "nav"
     turn = nav.hud_turn(update) if level == "nav" and nav.usable_fix(fix) and not degraded else None
     if turn is None:
         await hub.hud(lines, level)
@@ -816,6 +829,8 @@ async def _fetch_navigation_route(run: _Navigation, fix: GpsFix) -> None:
     run.route = route
     run.route_id = uuid.uuid4().hex if route else None
     run.route_unavailable = route is None
+    if route is not None:
+        run.direction = nav.DirectionCheck.start(route, fix, warned=bool(run.direction and run.direction.warned))
     run.voice_cues.clear()
     if run.reroute_voice_pending:
         run.skip_first_voice_step = False
@@ -860,7 +875,15 @@ async def _advance_navigation(run: _Navigation, fix: GpsFix, *, count_off_route:
 
     if loading or not update.off_route:
         run.off_route_fixes = 0
-    await _publish_navigation(run, fix, update, loading=loading)
+    correction = None
+    if run.direction:
+        if loading or update.paused_reason or update.arrived or nav.degraded_accuracy(fix):
+            run.direction.pause()
+        else:
+            correction = run.direction.update(fix, None if update.off_route else update.remaining_m)
+            if correction:
+                incident_log("navigation_direction", place_id=run.target.id, direction=correction)
+    await _publish_navigation(run, fix, update, loading=loading, correction=correction)
 
 
 async def find_help_places(exclude_current: bool = False) -> list[tuple[Facility, float]]:
