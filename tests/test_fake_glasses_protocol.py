@@ -1,0 +1,240 @@
+"""WS7 계약 시험. 테스트 서버는 루프백 임시 포트만 열고 외부 서비스에 접속하지 않는다."""
+import asyncio
+from contextlib import asynccontextmanager
+from io import BytesIO
+import json
+import math
+import socket
+import time
+import wave
+
+from fastapi import FastAPI, Form, Header, UploadFile, WebSocket
+from fastapi.testclient import TestClient
+import httpx
+from PIL import Image
+import pytest
+import uvicorn
+
+from scripts import e2e_fake, fake_glasses as fake
+from server.core.models import CallState, EvidenceRequest, Facility, GpsFix, Incident, SituationCard, VisualObservation
+from server.routers import demo
+
+TOKEN = "local-glasses"
+SECRET = "local-tool"
+
+
+@asynccontextmanager
+async def serve(app):
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        sock.listen()
+        server = uvicorn.Server(uvicorn.Config(app, lifespan="off", access_log=False, log_level="critical"))
+        task = asyncio.create_task(server.serve(sockets=[sock]))
+        try:
+            async with asyncio.timeout(5):
+                while not server.started:
+                    if task.done():
+                        task.result()
+                    await asyncio.sleep(.01)
+            yield f"http://127.0.0.1:{sock.getsockname()[1]}"
+        finally:
+            server.should_exit = True
+            await asyncio.wait_for(task, 5)
+
+
+class Rig:
+    """아직 병합 전인 WS2/3/4와 길안내 완료 이벤트의 계약 상대편."""
+
+    def __init__(self):
+        self.app = FastAPI()
+        self.ws = self.gps = self.inc = None
+        self.done = {}
+        self.tools = []
+        self.photos = []
+        self.health = {"gps_mode": "live", "evidence_enabled": True, "glasses_audio": "bridge"}
+        self.a = self.b = None
+        self.app.get("/api/state")(self.state)
+        self.app.post("/tools/{role}/{name}")(self.tool)
+        self.app.websocket("/ws/glasses")(self.glasses)
+        self.app.post("/api/photo")(self.photo)
+
+    def state(self):
+        return {"settings": self.health, "incident": self.inc, "last_gps": self.gps,
+                "glasses_connected": self.ws is not None}
+
+    async def glasses(self, ws: WebSocket, token: str):
+        assert token == TOKEN
+        await ws.accept()
+        self.ws = ws
+        try:
+            async for raw in ws.iter_text():
+                msg = json.loads(raw)
+                if msg["type"] == "hello":
+                    assert msg["device"] == "fake_glasses"
+                    await ws.send_json({"type": "hello_ack", "incident_id": None})
+                elif msg["type"] == "gps":
+                    assert abs(time.time() - msg["ts"] / 1000) < 10
+                    self.gps = GpsFix(**msg, source="simulated_gps")
+                    if self.inc and self.inc.nav.target:
+                        target = self.inc.nav.target
+                        if math.hypot(self.gps.lat - target.lat, self.gps.lng - target.lng) < .00005:
+                            self.inc.nav.status = "arrived_pending_confirm"
+                elif msg["type"] == "capture_done":
+                    self.done[msg["request_id"]] = msg["ok"]
+        finally:
+            self.ws = None
+
+    async def photo(self, file: UploadFile, request_id: str = Form(), captured_at: int = Form(),
+                    source: str = Form(), x_glasses_token: str = Header()):
+        assert x_glasses_token == TOKEN
+        assert source == "phone_camera" and file.content_type == "image/jpeg"
+        data = await file.read()
+        with Image.open(BytesIO(data)) as img:
+            assert img.format == "JPEG"
+        purpose = "evidence" if self.inc.evidence else "initial"
+        assert data == fake.photo_jpeg("addr" if purpose == "evidence" else "cu")
+        self.photos.append(request_id)
+        self.inc.capture_status = "analyzed"
+        self.inc.card.visual = VisualObservation(request_id=request_id, captured_at=captured_at, purpose=purpose,
+                                                 source=source, summary="훈련 주소판 10", readable=True,
+                                                 model="contract-double", latency_ms=1)
+        self.inc.card.session_version += 1
+        if self.inc.evidence:
+            self.inc.evidence[-1].status = "answered"
+            self.inc.evidence[-1].observation_request_id = request_id
+        return {"ok": True}
+
+    async def tool(self, role: str, name: str, body: dict, x_tool_secret: str = Header(), incident: str | None = None):
+        assert x_tool_secret == SECRET
+        assert role == "a" or (role == "b" and incident == self.inc.incident_id)
+        self.tools.append(name)
+        data = {}
+        if name == "startSOS":
+            ts = self.gps.ts
+            self.inc = Incident(incident_id="DEMO-001", seq=1, started_at=ts, trigger="voice",
+                                card=SituationCard(incident_id="DEMO-001", created_at=ts, updated_at=ts),
+                                call=CallState(mode="browser"))
+            def facility(key, delta):
+                return Facility(id=key, name="안심지킴이집 " + key, road_address="훈련로 " + key,
+                                lat=self.gps.lat + delta, lng=self.gps.lng, source="fixture")
+            self.a, self.b = facility("가", .0006), facility("나", -.0002)
+            await self.ws.send_json({"type": "capture", "request_id": "first", "purpose": "initial"})
+        elif name == "getSituation":
+            data = {"card": self.inc.card.model_dump()}
+        elif name == "requestEvidence":
+            assert body["kind"] == "building_number"
+            self.inc.evidence.append(EvidenceRequest(request_id="question", kind=body["kind"],
+                                                     asked_at=self.gps.ts, status="asked_wearer"))
+        elif name == "answerEvidenceRequest":
+            assert body["consent"] is True
+            self.inc.evidence[-1].status = "capturing"
+            await self.ws.send_json({"type": "capture", "request_id": "next", "purpose": "evidence"})
+        elif name == "findHelpPlace":
+            f = self.b if body.get("excludeCurrent") else self.a
+            data = {"places": [{"placeId": f.id, "name": f.name, "distance_m": 60}]}
+        elif name == "startNavigation":
+            target = self.a if body["placeId"] == self.a.id else self.b
+            self.inc.nav.target = target
+            self.inc.nav.status = "active"
+            self.inc.card.destination_place_id = target.id
+            await self.ws.send_json({"type": "hud", "lines": ["→ " + target.name, "다음 안내", "남은 거리"], "level": "nav"})
+        elif name == "confirmArrival":
+            assert body == {"arrived": True} and self.inc.nav.status == "arrived_pending_confirm"
+            self.inc.nav.status = "confirmed"
+        elif name == "requestTestCall":
+            assert body == {"consent": True}
+            self.inc.call.status = "requested"
+        else:
+            pytest.fail("예상 밖의 도구 " + name)
+        return {"ok": True, "data": data, "say": "확인했어요."}
+
+
+@pytest.mark.parametrize("with_call", [False, True])
+async def test_e2e_over_local_http_and_ws(with_call, capsys):
+    rig = Rig()
+    async with serve(rig.app) as server:
+        await e2e_fake.run(server, TOKEN, SECRET, call=with_call)
+    assert rig.photos == ["first", "next"] and rig.done == {"first": True, "next": True}
+    assert rig.tools.count("getSituation") == 2 and rig.tools.count("startNavigation") == 2
+    assert rig.tools.count("requestTestCall") == int(with_call)
+    assert rig.inc.nav.status == "confirmed"
+    output = capsys.readouterr().out
+    assert "FAIL" not in output and "PASS" in output and TOKEN not in output and SECRET not in output
+
+
+async def test_existing_glasses_are_not_replaced():
+    rig = Rig()
+    rig.ws = object()
+    async with serve(rig.app) as server:
+        with pytest.raises(e2e_fake.CheckFailed, match="기존 안경"):
+            await e2e_fake.run(server, TOKEN, SECRET)
+    assert rig.tools == []
+
+
+class Frames:
+    def __init__(self, incoming=()):
+        self.incoming = incoming
+        self.sent = []
+
+    async def send(self, frame):
+        self.sent.append(frame)
+
+    async def __aiter__(self):
+        for frame in self.incoming:
+            yield frame
+
+
+async def test_failed_upload_acknowledged_without_echoing_response(capsys):
+    def reject(req):
+        assert req.headers["X-Glasses-Token"] == TOKEN
+        return httpx.Response(401, text=TOKEN)
+
+    ws = Frames()
+    async with httpx.AsyncClient(transport=httpx.MockTransport(reject), base_url=fake.LOCAL_SERVER) as http:
+        glasses = fake.FakeGlasses(ws, http, TOKEN)
+        await glasses.capture({"type": "capture", "request_id": "r1", "purpose": "initial"})
+    assert json.loads(ws.sent[-1]) == {"type": "capture_done", "request_id": "r1", "ok": False,
+                                       "error": "photo upload HTTP 401"}
+    assert TOKEN not in capsys.readouterr().err
+
+
+async def test_audio_reset_drops_old_pcm_and_wav_uses_100ms(tmp_path):
+    audio = fake.Audio()
+    ws = Frames([bytes([1]) * 640, '{"type":"audio_reset"}', bytes([2]) * 40])
+    glasses = fake.FakeGlasses(ws, None, TOKEN, audio=audio)
+    with pytest.raises(ConnectionError):
+        await glasses.receive()
+    output = bytearray(64)
+    audio.render(output, 32, None, None)
+    assert output == bytes([2]) * 40 + bytes(24)
+    path = tmp_path / "short.wav"
+    with wave.open(str(path), "wb") as wav:
+        wav.setparams((1, 2, 16000, 0, "NONE", ""))
+        wav.writeframes(bytes([3]) * 36)
+    task = asyncio.create_task(fake.send_wav(ws, path))
+    await asyncio.sleep(0)
+    task.cancel()
+    await asyncio.gather(task, return_exceptions=True)
+    assert ws.sent == [bytes([3]) * 36 + bytes(3200 - 36)]
+
+
+def test_steps_photos_and_hud():
+    lat, lng = 37.5, 127.06
+    destination = {"lat": lat + .0003, "lng": lng}
+    next_lat, next_lng = fake.step_toward(lat, lng, destination)
+    assert math.radians(next_lat - lat) * 6371000 == pytest.approx(10)
+    assert next_lng == lng
+    assert fake.step_toward(lat, lng, {"lat": lat, "lng": lng}) == (lat, lng)
+    assert fake.ws_address("https://example.test/", "+&") == "wss://example.test/ws/glasses?token=%2B%26"
+    assert len(fake.hud_box(["가" * 20], "info").splitlines()) == 6
+    assert len({fake.photo_jpeg(photo) for photo in fake.SIGNS}) == 3
+
+
+def test_browser_pages_served_through_router():
+    app = FastAPI()
+    app.include_router(demo.router)
+    with TestClient(app) as client:
+        for path in ("/demo", "/static/rtc_client.html"):
+            response = client.get(path)
+            assert response.status_code == 200 and response.headers["content-type"].startswith("text/html")
+            assert 'lang="ko"' in response.text

@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SIGHT SOS · 상황판</title>
+<style>
+:root{color-scheme:dark;--green:#40ff5e;--ink:#e0eee1;--soft:#a1b5a4;--line:#2a4230;--floor:#050805;--mono:"IBM Plex Mono",ui-monospace,monospace;font:17px/1.4 "Inter","Apple SD Gothic Neo","Malgun Gothic",sans-serif;background:var(--floor);color:var(--ink)}
+*{box-sizing:border-box}body{margin:0}main{max-width:1720px;margin:auto;padding:0 clamp(18px,3.4vw,64px) 24px}header,.bar,.heading,.meta{display:flex;align-items:center;justify-content:space-between;gap:14px}header{min-height:70px;border-bottom:1px solid var(--line);flex-wrap:wrap;padding:12px 0}.brand{font-size:1.4rem;font-weight:740;letter-spacing:.035em}.brand b{color:var(--green)}.site{display:flex;align-items:center;gap:20px}.drill{font-size:.95rem;color:var(--soft);border-left:1px solid var(--line);padding-left:20px}
+.mono,time,.label,dt{font-family:var(--mono)}.status{color:var(--green)}.bar{margin:19px 0 2px;color:var(--soft);font-size:.94rem;align-items:flex-start}.bar span:last-child{text-align:right}.columns{display:grid;grid-template-columns:1.06fr 1fr;column-gap:clamp(24px,4vw,76px)}section{min-width:0;padding:clamp(14px,2vw,32px) 0}.heading{margin-bottom:15px}h1,h2{font-size:clamp(1.35rem,2.25vw,2.35rem);font-weight:570;letter-spacing:-.045em;line-height:1.15;margin:0}h3,p,dd,dl,ol{margin:0}dt,.label{font-size:clamp(.76rem,.96vw,.95rem);letter-spacing:.075em;color:var(--soft);line-height:1.45}.value{font-size:clamp(1.25rem,1.65vw,1.95rem);font-weight:500;line-height:1.26;margin-top:5px;overflow-wrap:anywhere}small,.note{font-size:clamp(.92rem,1.08vw,1.15rem);color:var(--soft)}.note{margin-top:6px}a{color:var(--soft);text-underline-offset:4px}a:focus-visible{outline:2px solid var(--green)}
+.lens{position:relative;display:flex;flex-direction:column;justify-content:center;gap:6px;min-height:clamp(180px,17vw,275px);padding:clamp(20px,2.6vw,42px);background:#070e09;border:1px solid var(--line);border-radius:6px}.lens:before,.lens:after{content:"";position:absolute;width:20px;height:20px;border-color:var(--green);border-style:solid}.lens:before{top:-1px;left:-1px;border-width:1px 0 0 1px;border-radius:6px 0 0}.lens:after{bottom:-1px;right:-1px;border-width:0 1px 1px 0;border-radius:0 0 6px}
+#hud0{color:var(--green);font-weight:580;font-size:clamp(1.8rem,2.9vw,3.45rem);letter-spacing:-.055em;line-height:1.2}#hud1{font-size:clamp(1.25rem,1.9vw,2.1rem);color:#b5dcbf}#hud2{font-size:clamp(1rem,1.45vw,1.5rem);color:var(--soft)}.lens p{min-height:1.2em;overflow-wrap:anywhere}.lens.warn{border-style:dashed}
+.split{border-top:1px solid var(--line)}.detail{border-top:1px solid var(--line);padding:clamp(9px,1vw,17px) 0}.meta{align-items:baseline}.muted{color:var(--soft)}.evidence-list{padding:0;list-style:none}.evidence-list li{display:flex;gap:14px;align-items:baseline;border-top:1px solid var(--line);padding:9px 0}.evidence-list li:before{content:"";margin-left:2px;width:7px;height:7px;flex:none;border:1px solid var(--green);border-radius:50%}.evidence-list li:last-child:before{background:var(--green)}.evidence-list time{font-size:.85rem;color:var(--soft)}.evidence-list strong{font-weight:530}
+footer{border-top:1px solid var(--line);padding-top:14px;display:flex;justify-content:space-between;gap:10px;color:var(--soft);font-size:.9rem}#modes:empty,.note:empty{display:none}.offline{border-bottom:2px dashed var(--soft)}
+@media(max-width:780px){.columns{grid-template-columns:1fr}.lens{min-height:185px}.drill{padding-left:10px}.site,.bar{gap:10px}.bar{flex-wrap:wrap}.bar span:last-child{text-align:left}.meta{gap:8px}header{min-height:58px}.right{border-top:1px solid var(--line)}section{padding:18px 0}.heading{margin-bottom:12px}}
+</style>
+</head>
+<body><main>
+<header><div class="site"><span class="brand">SIGHT <b>SOS</b></span><span class="drill">해커톤 모의 신고</span></div><span class="status" id="feed" role="status">○ 서버 연결 대기</span></header>
+<div class="bar"><span class="mono" id="incident">인시던트 대기</span><span id="modes"></span></div>
+<div class="columns">
+<div>
+<section><div class="heading"><h2 lang="en" id="hudLabel">Wearer HUD</h2><small id="glasses">안경 상태 대기</small></div>
+<div class="lens" id="lens"><p id="hud0">수신 대기</p><p id="hud1"></p><p id="hud2"></p></div></section>
+<section class="split"><div class="heading"><h2 lang="en">Navigation</h2><small id="navStatus">안내 전</small></div>
+<p class="value" id="target">목적지 대기</p><p class="note" id="direction"></p></section>
+<section class="split"><div class="heading"><h2 lang="en">Phone call</h2><small id="callMode"></small></div><p class="value" id="callStatus">○ 통화 전</p></section>
+</div>
+<div class="right">
+<section><div class="heading"><h1 lang="en">Situation card</h1><span class="mono status" id="version">—</span></div>
+<dl>
+<div class="detail"><div class="meta"><dt>GPS ESTIMATE</dt><small id="gpsSource"></small></div><dd class="value" id="gps">위치 수신 대기</dd><dd class="note" id="accuracy"></dd></div>
+<div class="detail"><div class="meta"><dt>PHOTO OBSERVATION</dt><small id="photoSource"></small></div><dd class="value" id="visual">사진 수신 대기</dd><dd class="note" id="registry"></dd></div>
+<div class="detail"><dt>WEARER STATEMENT</dt><dd class="value" id="statement">진술 대기</dd></div>
+<div class="detail"><dt>UNCONFIRMED</dt><dd class="note" id="unknown">카드 대기</dd></div></dl></section>
+<section class="split"><div class="heading"><h2 lang="en">Evidence requests</h2><small id="evidenceMode">역질의</small></div><ol id="requests" class="evidence-list"></ol><p class="note" id="empty">아직 확인 요청이 없습니다.</p></section>
+</div></div>
+<footer><span id="sync">마지막 수신 대기</span><a href="/static/rtc_client.html">브라우저 음성 ↗</a></footer>
+</main>
+<script>
+"use strict";
+const el = id => document.getElementById(id);
+const put = (id, value) => { const node = el(id); if (node.textContent !== value) node.textContent = value; };
+const input = new URLSearchParams(location.search).get("input");
+const simulated = input === "training" || input === "phone";
+const timeLabel = ms => new Date(ms).toLocaleTimeString("ko-KR", {hour12:false});
+const navText = {none:"안내 전",candidates:"후보 조회",active:"안내 중",paused:"안내 일시정지",arrived_pending_confirm:"착용자 도착 확인 대기",confirmed:"착용자가 도착 확인"};
+const pauseText = {low_accuracy:"GPS 정확도 부족",route_unavailable:"경로 조회 실패",static_mode:"시설명·직선거리 안내"};
+const callText = {none:"○ 통화 전",requested:"◌ 발신 요청",queued:"◌ 발신 대기",initiated:"◌ 발신 시작",ringing:"◌ 수신음 울림","in-progress":"● 통화 연결",completed:"✓ 통화 종료",busy:"△ 통화 중 신호","no-answer":"△ 응답 없음",failed:"△ 연결 실패",canceled:"○ 발신 취소",rejected:"△ 수신 거절"};
+const questionKind = {building_number:"건물번호",sign:"간판",surroundings:"주변 모습"};
+const evidenceText = {asked_wearer:"착용자 동의 대기",declined:"착용자 거절",capturing:"추가 촬영 중",answered:"새 관측 전달",failed:"확인 실패",expired:"응답 시간 만료"};
+function evidenceList(requests, history) {
+  const rows = document.createDocumentFragment();
+  for (const req of requests) {
+    const item = document.createElement("li");
+    const at = document.createElement("time"); at.textContent = timeLabel(req.asked_at);
+    const body = document.createElement("div");
+    const text = document.createElement("strong");
+    text.textContent = (questionKind[req.kind] || "추가 확인") + " · " + (evidenceText[req.status] || "상태 확인 중");
+    body.append(text);
+    const photo = history.find(o => o.request_id === req.observation_request_id);
+    if (photo) {
+      const answer = document.createElement("p"); answer.className = "note";
+      answer.textContent = timeLabel(photo.captured_at) + " · " + photo.summary; body.append(answer);
+    }
+    item.append(at,body); rows.append(item);
+  }
+  el("requests").replaceChildren(rows); el("empty").hidden = requests.length > 0;
+}
+function render(s) {
+  const i = s.incident, c = i?.card, v = c?.visual, fix = c?.location || s.last_gps;
+  const nav = i?.nav, last = nav?.last, cfg = s.settings || {};
+  put("incident", i?.incident_id || "인시던트 대기");
+  put("glasses", s.glasses_connected ? "● 제어 채널 연결" : "○ 안경 연결 대기");
+  const modes = [];
+  if (simulated || cfg.gps_mode === "mock" || fix?.source === "simulated_gps") modes.push("모의 GPS");
+  if (simulated) modes.push(input === "training" ? "훈련용 표지 · 실기기 카메라 미연동" : "폰 사진 · 실기기 카메라 미연동");
+  if (cfg.glasses_audio === "browser") modes.push("착용자 브라우저 음성");
+  if (cfg.phone_mode === "browser") modes.push("PSTN 발신 미완성");
+  if (cfg.nav_mode === "static") modes.push("길 안내 미완성 · 직선거리만");
+  put("modes", modes.join(" / "));
+  const hud = s.hud;
+  put("hudLabel", "Wearer HUD");
+  const lines = Array.isArray(hud?.lines) ? hud.lines : ["HUD 수신 대기", "", ""];
+  for (let n=0;n<3;n++) put("hud"+n, lines[n] || "");
+  el("lens").classList.toggle("warn", hud?.level === "warn");
+  put("version", c ? "v" + c.session_version : "—");
+  put("gpsSource", fix ? ((simulated || fix.source === "simulated_gps") ? "모의 GPS" : "기기 GPS") : "");
+  put("gps", c?.estimated_address || (fix ? fix.lat.toFixed(5) + ", " + fix.lng.toFixed(5) : "위치 수신 대기"));
+  put("accuracy", fix ? [timeLabel(fix.ts) + " 측정", fix.accuracy_m == null ? "" : "정확도 " + Math.round(fix.accuracy_m) + " m"].filter(Boolean).join(" · ") : "");
+  const sourceText = {rokid_camera:"안경 카메라",phone_camera:"폰 카메라",fixture:"훈련용 표지"};
+  put("photoSource", v ? (input === "training" ? "훈련용 표지" : sourceText[v.source] || "사진") + " · " + timeLabel(v.captured_at) : "");
+  put("visual", v ? v.summary : (i?.capture_status === "failed" ? "사진 확인 실패" : "사진 수신 대기"));
+  put("registry", c?.official_registry_match ? "공식 목록 대조 · " + c.official_registry_match.name : "");
+  put("statement", c?.user_statement || "진술 대기");
+  const unknown = [["부상","injury_status"],["점포 내부","inside_store"],["위협 여부","threat_verified"],["영업 여부","store_open_status"]];
+  put("unknown", c ? unknown.filter(([,key]) => !c[key] || ["미확인","unconfirmed"].includes(c[key])).map(([label])=>label).join(" · ") || "미확인 항목 없음" : "카드 대기");
+  put("navStatus", navText[nav?.status || "none"] || "확인 중");
+  put("target", nav?.target?.name || "목적지 대기");
+  const direction = last?.paused_reason ? pauseText[last.paused_reason] : last?.next_instruction;
+  put("direction", [direction, Number.isFinite(last?.remaining_m) ? "남은 " + Math.round(last.remaining_m) + " m" : ""].filter(Boolean).join(" · "));
+  put("callMode", (i?.call?.mode || cfg.phone_mode) === "browser" ? "브라우저 대화" : "테스트 전화망");
+  put("callStatus", callText[i?.call?.status || "none"] || "통화 상태 확인 중");
+  put("evidenceMode", cfg.evidence_enabled === false ? "역질의 꺼짐" : "역질의");
+  evidenceList(i?.evidence || [], c?.visual_history || []);
+  put("sync", "마지막 수신 " + timeLabel(s.time || Date.now()));
+}
+async function poll() {
+  const start = performance.now();
+  try {
+    const response = await fetch("/api/state",{cache:"no-store",headers:{"ngrok-skip-browser-warning":"1"},signal:AbortSignal.timeout(3500)});
+    if (!response.ok) throw new Error();
+    render(await response.json()); put("feed","● 상태 수신 중"); el("feed").classList.remove("offline");
+  } catch {
+    put("feed","△ 수신 중단 · 마지막 수신 화면"); el("feed").classList.add("offline");
+  } finally { setTimeout(poll, Math.max(100,1000 - (performance.now()-start))); }
+}
+poll();
+</script></body></html>
