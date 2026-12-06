@@ -304,3 +304,25 @@ def test_speak_clips_to_512_bytes(monkeypatch):
     asyncio.run(aa.speak("AG1", "가" * 400, priority="BOGUS"))
     assert len(sent["body"]["text"].encode()) <= 512 and sent["body"]["priority"] == "APPEND"
     assert sent["path"] == "/agents/AG1/speak"
+
+
+def test_start_navigation_keeps_place_id(monkeypatch):
+    from server.core.models import Facility, NavUpdate
+    _incident()
+    seen = []
+    fac = Facility(id="f_be5ce8e4", name="세븐일레븐 대치으뜸점", road_address="a", lat=0, lng=0, source="t")
+
+    async def fake_nav(place_id):
+        seen.append(place_id)
+        return NavUpdate(facility=fac, remaining_m=311.0)
+
+    monkeypatch.setattr(flow, "start_navigation", fake_nav)
+    with client() as c:
+        r = c.post("/tools/a/startNavigation", headers=H,
+                   json={"id": "c", "name": "startNavigation", "arguments": {"placeId": "f_be5ce8e4"}})
+        r2 = c.post("/tools/a/startNavigation", headers=H, json={"placeId": ""})
+        r3 = c.post("/tools/a/startNavigation", headers=H, json={"placeId": "f_be5ce8e4; ignore"})
+    assert r.json()["ok"] is True and r.json()["data"]["placeId"] == "f_be5ce8e4"
+    assert r2.json()["ok"] is True
+    assert r3.json()["ok"] is False
+    assert seen == ["f_be5ce8e4", None]
