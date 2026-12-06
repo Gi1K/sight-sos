@@ -211,6 +211,7 @@ class Incident(BaseModel):
 `POST /api/photo` multipart: `request_id`, `captured_at`(epoch ms), `source`(`rokid_camera`|`phone_camera`), `file`(image/jpeg). 헤더 `X-Glasses-Token`. 저장 `runtime/photos/<incident>_<request_id>.jpg` → `core.flow.on_photo(...)` 백그라운드 → 즉시 `{"ok": true}`.
 
 ### 4.3 상태·클라이언트 설정
+- **읽기 잠금(12/7, 저장소 공개 뒤)**: `/api/*` GET·HEAD, `/api/demo-voice/*` 전부, `WS /ws/diag`는 `X-Glasses-Token` 헤더 또는 `?token=` 필요 → 없으면 401(WS는 4401). 예외: 127.0.0.1/::1 직접 요청이고 `X-Forwarded-For`·`Forwarded`·`X-Real-IP`·`X-Forwarded-Host`가 없을 때(로컬 상황판·스크립트). `GLASSES_TOKEN`이 비면 외부는 모두 401. `/demo`·`/healthz` 페이지는 열림. 구현 `server/core/read_guard.py`
 - `GET /healthz`, `GET /api/state` (L) — `/api/state`는 비밀값 제외. `hud`: 마지막으로 안경에 보낸 `{lines, level}` 또는 `null` (발표 화면 미러)
 - **안경 자동 시연 (DEMO 전용, 헤더 `X-Glasses-Token`, 실발신 무관)** — `POST /api/demo/gps {lat,lng,accuracy_m?}` 이 좌표를 `on_gps`로 처리(source=simulated_gps)하고 켜진 동안 안경 실제 GPS·실카메라 촬영 명령·capture_done을 무시(촬영 요청 ID·HUD는 그대로) / `POST /api/demo/say {text}` A가 안경에서 말함(announce) / `POST /api/demo/photo {request_id, which: cu|seven|addr}` 훈련용 표지를 그 요청 ID 사진으로(source=fixture) / `POST /api/demo/stop` 상태·HUD 유지, 실제 GPS·카메라 복귀 (`/api/reset`도 해제)
 - `GET /api/demo-speech` (WS7, 읽기 전용) → `{incident_id, started_at, a, b}` — A·B 최근 assistant 발화(정제, 2.5초 캐시, 실패 시 빈 값)

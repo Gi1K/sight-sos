@@ -10,7 +10,7 @@ from server.core.state import state
 
 
 def client() -> TestClient:
-    return TestClient(app_mod.app)
+    return TestClient(app_mod.app, client=("127.0.0.1", 50000))  # 로컬 상황판과 같은 위치
 
 
 def test_healthz_and_state_have_no_secrets():

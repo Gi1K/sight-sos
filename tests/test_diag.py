@@ -18,7 +18,8 @@ def test_report_and_latest(monkeypatch, tmp_path):
         r = c.post("/api/device-report", headers={"X-Glasses-Token": "t0k"},
                    json={"checks": [{"id": "gps", "status": "ok"}], "keys": ["GlobalHook"]})
         assert r.json()["ok"]
-        assert c.get("/api/device-report/latest").json()["keys"] == ["GlobalHook"]
+        assert c.get("/api/device-report/latest").status_code == 401  # 외부(testclient)는 토큰 필요
+        assert c.get("/api/device-report/latest", headers={"X-Glasses-Token": "t0k"}).json()["keys"] == ["GlobalHook"]
 
 
 def test_photo_same_shape_as_api_photo(monkeypatch, tmp_path):

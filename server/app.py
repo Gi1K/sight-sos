@@ -1,6 +1,6 @@
 """SIGHT SOS FastAPI 앱 (단일 프로세스, 워커 1).
 
-  uv run uvicorn server.app:app --host 0.0.0.0 --port 8000
+  uv run uvicorn server.app:app --host 127.0.0.1 --port 8000
 
 - 라우터는 server.routers.{glasses_ws,tools,photo,phone,demo} 중 **있는 것만** 붙인다.
 - /voice/* 는 주최 레시피 Node 서버(RECIPE_SERVER_URL)로 그대로 프록시한다 (ngrok 도메인 1개).
@@ -21,6 +21,7 @@ from starlette.background import BackgroundTask
 
 from server.config import ROOT, settings
 from server.core import flow
+from server.core.read_guard import ReadGuard
 from server.core.state import snapshot
 
 RUNTIME = ROOT / "runtime"
@@ -104,6 +105,8 @@ app = FastAPI(title="SIGHT SOS", lifespan=lifespan)
 # aix preview(브라우저, 127.0.0.1:임의 포트)에서 안경 앱을 시험할 때만 필요한 CORS. 실기기는 CORS를 쓰지 않는다.
 app.add_middleware(CORSMiddleware, allow_origin_regex=r"^http://(127\.0\.0\.1|localhost)(:\d+)?$",
                    allow_methods=["*"], allow_headers=["*"])
+# 위치·사진·통화 내용이 보이는 읽기 주소는 토큰 필요 (127.0.0.1 직접 요청만 예외). server/core/read_guard.py
+app.add_middleware(ReadGuard)
 
 for _name in ROUTERS:
     try:
