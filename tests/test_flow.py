@@ -291,7 +291,7 @@ async def test_dispatch_relay_only_from_callee_and_only_when_on(env, monkeypatch
     assert flow._dispatch_in(turns[:2]) is None  # B 자신의 말·부정문 제외
     assert flow._dispatch_in(turns) == "네, 지금 순찰차 보낼게요"
 
-    inc = await flow.start_sos(None, "key")
+    inc = await flow.start_sos(None, "manual")
     monkeypatch.setattr(settings, "DISPATCH_RELAY", False)
     assert (await flow.report_dispatch(inc.incident_id, "출동할게요"))["ok"] is False
     assert inc.call.dispatch_ack_at is None
@@ -369,3 +369,21 @@ async def test_nav_voice_held_while_waiting_for_answer(env, monkeypatch):
     flow._announce_navigation(run, "다음은 오른쪽이에요", during_status="active", route_id=None)
     await _settle()
     assert "다음은 오른쪽이에요" not in env.said
+
+
+async def test_key_sos_starts_evacuation_like_voice(env, monkeypatch):
+    started = []
+
+    async def start_nav(place_id, announce_intro=True):
+        started.append((place_id, announce_intro))
+
+    monkeypatch.setattr(flow, "start_navigation", start_nav)
+    inc = await flow.start_sos(None, "key")
+    await _settle()
+    assert started and started[0][1] is False
+    assert any(t.startswith("같이 있을게요. 가장 가까운 안심지킴이집은") for t in env.said)
+    started.clear()
+    await flow.reset_incident()
+    await flow.start_sos("도와줘", "voice")  # 음성 경로는 ws3 도구가 맡는다 (중복 없음)
+    await _settle()
+    assert not started

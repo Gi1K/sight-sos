@@ -243,9 +243,26 @@ async def start_sos(statement: str | None, trigger: str) -> Incident:
     _spawn(_capture_timeout(inc), "capture_timeout")
     if settings.AUTO_CALL:
         _start_auto_call(inc)
+    if trigger == "key":  # 음성 startSOS(ws3)와 같게: 가장 가까운 안심지킴이집으로 바로 대피 길안내 + 대피 문장
+        _spawn(_key_evacuate(inc), "key_evacuate")
     if not address:
         _spawn(_fill_address_fallback(inc), "address_fallback")
     return inc
+
+
+async def _key_evacuate(inc: Incident) -> None:
+    places = await find_help_places()
+    if not places or state.incident is not inc or inc.nav.status != "none":
+        if not places:
+            await announce("I'm with you. I'll guide you as soon as your location is confirmed." if _en()
+                           else "같이 있을게요. 위치가 확인되면 바로 안내할게요.")
+        return
+    f, d = places[0]
+    await start_navigation(f.id, announce_intro=False)
+    tail = (" I'll call the test line separately. Say cancel if you don't want it." if _en()
+            else " 신고 전화는 제가 따로 걸게요. 원치 않으면 취소라고 하세요.") if settings.AUTO_CALL else ""
+    await announce((f"I'm with you. The nearest safe place is {f.name}, about {round(d)} meters away." if _en()
+                    else f"같이 있을게요. 가장 가까운 안심지킴이집은 {f.name}, {round(d)}미터예요.") + tail)
 
 
 async def on_gps(fix: GpsFix) -> None:
