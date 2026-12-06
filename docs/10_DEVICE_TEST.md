@@ -9,7 +9,7 @@
 NGROK_DOMAIN=laptop-struggle-crafter.ngrok-free.dev bash scripts/tunnel_up.sh
 ```
 ```bash
-uv run uvicorn server.app:app --host 0.0.0.0 --port 8000
+uv run uvicorn server.app:app --host 127.0.0.1 --port 8000
 ```
 ```bash
 uv run python prep/device_check/make_config.py && bash prep/device_check/build.sh pack
