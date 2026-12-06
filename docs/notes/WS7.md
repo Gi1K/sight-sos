@@ -23,3 +23,12 @@
 - 실제 Agora Web SDK 4.24.10을 두 Chrome 세션에서 실행했다. 격리된 시험 채널과 만료 4분의 RTC 토큰을 사용해 역할 A·B가 각각 가상 마이크를 publish하고 서로의 오디오 트랙을 subscribe해 수신 바이트가 증가하는 것까지 확인했다. 잘못된 안경 토큰 처리·재접속·종료도 통과했다. 이 시험에는 대화 에이전트나 전화망이 참여하지 않았다. [Agora 브라우저 음성 문서](https://docs.agora.io/en/realtime-media/rtc/voice-quickstart/web)
 - Mac 마이크에서 PCM16 mono 16 kHz 100 ms 프레임 3,200바이트 수신, 무음 출력 프레임 재생 확인. 해당 점검의 마이크 데이터는 저장하거나 전송하지 않았다.
 - 11:57 `bash scripts/check_all.sh`: pytest 53개·TMAP 통과. 새로 들어온 VLM 스모크에서 CU·세븐일레븐이 모두 판독 불가여서 실패했고 WS4 패널로 전달했다. 브리지·Agora 스모크는 당시 파일 미생성, 실전화는 기본 제외.
+
+## 최종 재점검
+
+- `bash scripts/check_all.sh` 재실행 결과 **pytest 70개**, VLM 기본 모델, TMAP 실호출 통과. `PASS 3 / FAIL 0 / SKIP 3`. SKIP은 당시 없던 WS2 브리지·WS3 Agora 스모크와 기본 제외된 실전화다.
+- WS7 프로토콜 시험은 **9개**다. 기존 7개에 키 입력 `p/s/w/q`와 WS4 실제 업로드 라우터의 JPEG 수락·저장·콜백 전달을 추가했다.
+- 가짜 안경과 동일한 JPEG 변환을 거친 훈련용 사진 4장을 실제 VLM으로 재검사했다. CU 1,694 ms, 세븐일레븐 2,563 ms, 가림 1,699 ms(판독 불가), 역질의용 주소판 1,712 ms(건물번호 10) 모두 예상 결과였다.
+- 실제 TMAP 경로 2개와 WS7의 10m 이동을 결합해 세븐일레븐 대치으뜸점 HUD(408m) → 보행 → CU 대치메트로칸점 HUD(46m) → 추가 보행 3회 후 도착 반경 진입을 확인했다. HTTP 도구와 A/B 세션을 포함하는 실서버 E2E는 별도다.
+- 마지막 안경 HUD를 노출하는 서버에서는 `Wearer HUD`가 그대로 미러된다. 기존 골격에서는 `State preview`로 카드 상태를 보여 준다. 두 표시 방식과 연결 복구를 Chrome으로 확인했다.
+- `uv run python scripts/e2e_fake.py` 실서버 실행은 기본 주소 `:8000`에서 `ConnectError`였다. lead 패널에 처음 보낸 HUD 요청은 접수됐다. 이후 다음 공용 작업·통합 신호 전달은 Herdr `agent_blocked`로 거절됐다. WS2/WS3 라우터, L4/L5, 서버 기동 후 무발신 통합 E2E와 한국어 A 대화를 확인하고, G3 이후 수신·녹음에 동의한 역할자와 전체 흐름 두 회차를 기록한다.
