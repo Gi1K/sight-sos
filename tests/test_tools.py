@@ -183,6 +183,14 @@ def test_seen_texts_dedup():
     vis = {"readable": True, "texts": [{"text": "10", "confidence": "high"}, {"text": "테헤란로 88길", "confidence": "high"},
                                       {"text": "테헤란로 88길", "confidence": "medium"}, {"text": "테헤란로 88길 10", "confidence": "high"}]}
     assert tools_mod._seen_texts(vis) == "테헤란로 88길 10"
+    vis2 = {"readable": True, "texts": [{"text": "CU", "confidence": "high"}, {"text": "대치메트로칸점", "confidence": "high"},
+                                       {"text": "Teheran-ro 88-gil", "confidence": "high"}]}
+    assert tools_mod._seen_texts(vis2) == "CU 대치메트로칸점"
+
+
+def test_asr_has_no_hint_prompt():
+    for role in ("a", "b"):
+        assert "prompt" not in aa.asr_config(role)["params"]["input_audio_transcription"]
 
 
 # ───────────── A: 장소 ─────────────

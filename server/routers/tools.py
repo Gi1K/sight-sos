@@ -136,7 +136,10 @@ def _seen_texts(visual: dict | None) -> str:
         if any(x in y for y in texts):  # 같은 글자·이미 포함된 조각은 한 번만
             continue
         texts = [y for y in texts if y not in x] + [x]
-    return ", ".join(texts)
+    if any(re.search(r"[가-힣]", y) for y in texts):  # 한글 표기가 있으면 로마자 병기(Teheran-ro …)는 뺀다
+        texts = [y for y in texts if re.search(r"[가-힣]", y) or re.fullmatch(r"[A-Z0-9]{1,6}", y)]
+    # 쉼표로 이으면 TTS가 끊어 읽는다 ("CU, 대치메트로칸점") → 간판 글자는 한 이름처럼 띄어쓰기로
+    return " ".join(texts)
 
 
 def location_sentence(card: dict, age_s: int | None) -> str:

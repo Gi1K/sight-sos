@@ -97,8 +97,9 @@ def asr_config(role: str) -> dict:
     lang = _lang()
     return {"vendor": "openai", "language": "en-US" if lang == "en" else "ko-KR", "params": {
         "api_key": settings.OPENAI_API_KEY,
-        "input_audio_transcription": {"model": "gpt-4o-mini-transcribe", "language": lang,
-                                      "prompt": ASR_WORDS[role][lang]}}}
+        "input_audio_transcription": {"model": "gpt-4o-mini-transcribe", "language": lang}}}
+    # prompt(힌트 단어)는 넣지 않는다: DEMO-002 실통화에서 불분명한 구간에 단어 목록이 사용자 발화로 그대로 나왔다.
+    # A에서 같은 일이 나면 "도와줘"가 섞여 SOS가 잘못 시작될 수 있다. (ASR_WORDS는 기록용으로 남김)
 
 
 def tts_config(role: str) -> dict:
