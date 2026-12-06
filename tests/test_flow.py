@@ -41,6 +41,7 @@ def env(monkeypatch, tmp_path):
     monkeypatch.setattr(settings, "MOCK_LNG", 127.05979309)
     monkeypatch.setattr(settings, "DEMO_LANG", "ko")
     monkeypatch.setattr(settings, "EVIDENCE_ENABLED", True)
+    monkeypatch.setattr(settings, "AUTO_CALL", False)  # .env 값과 무관하게
     monkeypatch.setattr(flow.tmap, "reverse_geocode", None, raising=False)
     monkeypatch.setattr(state, "incident", None)
     yield types.SimpleNamespace(said=said, told=told, sent=sent, huds=huds, tmp=tmp_path)
@@ -277,8 +278,7 @@ async def test_auto_call_wearer_says_now_or_no(env, monkeypatch):
     assert calls == [1]
 
 
-async def test_auto_call_off_by_default_keeps_consent_flow(env):
-    assert settings.AUTO_CALL is False
+async def test_auto_call_off_keeps_consent_flow(env):
     inc = await flow.start_sos(None, "key")
     await _settle()
     assert flow._auto_status()["state"] is None and inc.pending_question is None
