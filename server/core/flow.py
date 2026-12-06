@@ -744,7 +744,7 @@ async def _publish_navigation(
     lang = settings.DEMO_LANG
     en = lang == "en"
     degraded = nav.degraded_accuracy(fix)
-    wrong_way = bool(run.direction and run.direction.wrong_way and not loading
+    wrong_way = bool(settings.NAV_WRONG_WAY and run.direction and run.direction.wrong_way and not loading
                      and not update.paused_reason and not update.arrived)
     speech = None
     if loading or update.paused_reason or update.off_route:
@@ -846,7 +846,9 @@ async def _fetch_navigation_route(run: _Navigation, fix: GpsFix) -> None:
     run.route = route
     run.route_id = uuid.uuid4().hex if route else None
     run.route_unavailable = route is None
-    if route is not None:
+    if not settings.NAV_WRONG_WAY:
+        run.direction = None
+    elif route is not None:
         run.direction = nav.DirectionCheck.start(route, fix, warned=bool(run.direction and run.direction.warned))
     run.voice_cues.clear()
     if run.reroute_voice_pending:
@@ -893,7 +895,7 @@ async def _advance_navigation(run: _Navigation, fix: GpsFix, *, count_off_route:
     if loading or not update.off_route:
         run.off_route_fixes = 0
     correction = None
-    if run.direction:
+    if settings.NAV_WRONG_WAY and run.direction:
         if loading or update.paused_reason or update.arrived or nav.degraded_accuracy(fix):
             run.direction.pause()
         else:

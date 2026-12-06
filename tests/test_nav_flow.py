@@ -377,7 +377,9 @@ async def test_reroute_voice_is_once_and_nav_voice_switch_keeps_hud(incident, mo
     assert hub.last_hud["turn"] == {"dir": "arrive", "dist_m": 0}
 
 
-async def test_gps_replay_wrong_departure_and_recovery(incident, monkeypatch):
+@pytest.mark.parametrize("enabled", [True, False])
+async def test_gps_replay_wrong_departure_and_recovery(incident, monkeypatch, enabled):
+    monkeypatch.setattr(settings, "NAV_WRONG_WAY", enabled)
     target = nearest(*START)[-1][0]
     distance = haversine_m(*START, target.lat, target.lng)
 
@@ -401,7 +403,18 @@ async def test_gps_replay_wrong_departure_and_recovery(incident, monkeypatch):
     await until(lambda: incident.nav.status == "active")
     async with navigation_server() as address:
         await replay(address, (point(0), point(-35), point(10)), speed=20, accuracy=10, jitter=0)
-        await until(lambda: any(call.args[0] == "맞아요, 이쪽이에요." for call in spoken.await_args_list))
+        if enabled:
+            await until(lambda: any(call.args[0] == "맞아요, 이쪽이에요." for call in spoken.await_args_list))
+
+    if not enabled:
+        assert flow._navigation.direction is None
+        assert incident.nav.status == "active"
+        assert not any(lines[1] in ("반대 방향이에요", "맞아요, 이쪽이에요") for lines, _ in frames)
+        assert frames[-1][1] == "nav"
+        assert frames[-1][0][:2] == [f"→ {target.name}", "보행자도로를 따라 이동"]
+        spoken.assert_not_awaited()
+        assert route.await_count == 1
+        return
 
     messages = [call.args[0] for call in spoken.await_args_list]
     assert messages.count("반대 방향이에요. 뒤로 돌아서 가세요.") == 1
