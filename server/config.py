@@ -61,6 +61,7 @@ class Settings(BaseSettings):
     DISPATCH_RELAY: bool = False      # 1(야외 시연)이면 수신자가 출동을 말했을 때 착용자에게 전달
     DISPATCH_SAY: str = "경찰이 출동한대요. 안심지킴이집으로 계속 갈게요."
     NAV_VOICE: bool = True
+    NAV_WRONG_WAY: bool = False        # 1이면 출발 반대 방향 감지(ws5). 야외 오탐으로 기본 끔
     NAV_MAX_ACCURACY_M: float = 80.0  # 이 정확도까지 정상 안내, ~150m는 HUD 유지+오차 표시(ws5)           # 0이면 길안내 음성 안내만 끔 (HUD는 그대로)
     DEMO_LANG: str = "ko"
     DEBUG_TONE: bool = False
