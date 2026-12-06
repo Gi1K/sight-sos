@@ -5,6 +5,9 @@
   기본(whip)에서는 안경이 Agora에 직접 붙으므로 여기로는 제어 메시지만 오간다.
 - 반이중: 에이전트 음성을 내보내는 동안과 그 뒤 300ms는 마이크 프레임을 버린다 (안경 스피커 → 마이크 되먹임 방지).
 - 연결이 끊겨도 브리지는 닫지 않고 다음 연결에서 재사용한다.
+- 안경은 1대. 이미 연결이 있을 때 온 새 연결은 `hello`를 볼 때까지 대기시키고 `_decide`로 가른다:
+  같은 클라이언트의 재접속이면 교체, 다른 클라이언트면 한 번만 교체하고 밀려난 쪽의 재접속은 거절(4409)한다.
+  실기기(`device=rokid`)는 시뮬레이터·테스트(`fake_glasses` 등)에게 밀려나지 않는다. → 서로 끊는 재접속 루프가 없다.
 """
 import asyncio
 import hmac
@@ -30,8 +33,13 @@ HALF_DUPLEX_TAIL_S = 0.3
 PING_EVERY_S = 15.0
 MAX_TEXT = 4096
 MAX_MIC_FRAME = 32000     # 1초. 계약은 100–250ms 단위
+HELLO_WAIT_S = 5.0        # 대기 중인 연결이 이 안에 hello를 안 보내면 닫는다
+CLOSE_BUSY = 4409         # 다른 클라이언트가 이미 안경 자리를 쓰고 있다
+CLOSE_NO_HELLO = 4408
+REAL_DEVICE = "rokid"
 
 _current: "GlassesSession | None" = None
+_rejected = 0             # 자리가 차서 거절한 연결 수 (/api/bridge/stats)
 
 
 def _tone(seconds: float = 1.0, hz: float = 440.0, amp: int = 6000) -> bytes:
@@ -42,6 +50,11 @@ def _tone(seconds: float = 1.0, hz: float = 440.0, amp: int = 6000) -> bytes:
 class GlassesSession:
     def __init__(self, ws: WebSocket):
         self.ws = ws
+        h = ws.headers
+        ip = (h.get("x-forwarded-for") or "").split(",")[0].strip() or (ws.client.host if ws.client else "")
+        self.key: tuple = ("ua", h.get("user-agent", ""), ip)   # hello에 client_id가 있으면 그걸로 바뀐다
+        self.device: str | None = None
+        self.banned: set[tuple] = set()   # 이 연결이 살아 있는 동안 재접속을 거절할 (밀려난) 클라이언트
         self.send_lock = asyncio.Lock()
         self.bridge = None
         self.tasks: list[asyncio.Task] = []
@@ -127,6 +140,34 @@ def _log_task_error(task: asyncio.Task) -> None:
         log.error("glasses task failed: %r", task.exception())
 
 
+def _decide(cur: "GlassesSession | None", new: GlassesSession) -> str:
+    """이미 연결(cur)이 있을 때 hello를 보낸 새 연결(new)을 어떻게 할지: "replace" | "reject"."""
+    if cur is None or cur is new or new.key == cur.key:
+        return "replace"                      # 빈자리이거나 같은 클라이언트의 재접속
+    if new.key in cur.banned:
+        return "reject"                       # 방금 밀려난 쪽이 되돌아와 다시 밀어내는 루프를 끊는다
+    if cur.device == REAL_DEVICE and new.device != REAL_DEVICE:
+        return "reject"                       # 시뮬레이터·테스트는 실기기를 밀어내지 못한다
+    return "replace"
+
+
+async def _activate(sess: GlassesSession) -> None:
+    """sess를 유일한 안경 연결로 만든다. 다른 클라이언트를 밀어냈으면 그쪽 재접속은 sess가 끝날 때까지 거절."""
+    global _current
+    prev, _current = _current, sess
+    if prev is not None and prev is not sess:
+        if prev.key != sess.key:
+            sess.banned = (prev.banned | {prev.key}) - {sess.key}
+        log.info("glasses %s; closing previous socket (device %s -> %s)",
+                 "reconnected" if prev.key == sess.key else "taken over by another client", prev.device, sess.device)
+        try:
+            await prev.ws.close(code=1000)
+        except Exception:
+            pass
+    hub.register_glasses(sess.send_json, sess.send_bytes)
+    sess.spawn(sess.ping_loop())
+
+
 def _token_ok(token: str | None) -> bool:
     if not settings.GLASSES_TOKEN:
         return True  # 다른 창구(diag·agent-a/register)와 같은 규칙: 토큰을 안 정한 개발 환경은 통과
@@ -140,8 +181,9 @@ async def bridge_stats(x_glasses_token: str | None = Header(default=None)) -> di
         raise HTTPException(status_code=401, detail="bad token")
     sess = _current
     return {**manager.stats(), "loadtest": loadtest.last,
+            "glasses_rejected": _rejected,
             "glasses_session": None if sess is None else {
-                "audio_bridge": sess.bridge is not None, "mic_frames": sess.mic_frames,
+                "device": sess.device, "audio_bridge": sess.bridge is not None, "mic_frames": sess.mic_frames,
                 "mic_dropped": sess.mic_dropped, "agent_chunks": sess.agent_chunks}}
 
 
@@ -156,29 +198,28 @@ async def bridge_loadtest(seconds: float = 10.0, x_glasses_token: str | None = H
 
 @router.websocket("/ws/glasses")
 async def glasses_ws(ws: WebSocket, token: str | None = None) -> None:
-    global _current
+    global _current, _rejected
     if not _token_ok(token):
         await ws.close(code=1008)
         return
     await ws.accept()
     sess = GlassesSession(ws)
-    prev, _current = _current, sess
-    if prev is not None:  # 안경은 1대. 새 연결이 이긴다
-        log.info("glasses reconnected; closing previous socket")
-        try:
-            await prev.ws.close(code=1000)
-        except Exception:
-            pass
-    hub.register_glasses(sess.send_json, sess.send_bytes)
-    sess.spawn(sess.ping_loop())
+    active = _current is None
+    if active:
+        await _activate(sess)   # 빈자리면 바로 (hello 전 메시지도 받는다)
     try:
         while True:
-            msg = await ws.receive()
+            try:
+                msg = await asyncio.wait_for(ws.receive(), None if active else HELLO_WAIT_S)
+            except asyncio.TimeoutError:
+                await ws.close(code=CLOSE_NO_HELLO, reason="hello required")
+                break
             if msg["type"] == "websocket.disconnect":
                 break
             data = msg.get("bytes")
             if data is not None:
-                sess.on_mic(data)
+                if active:
+                    sess.on_mic(data)
                 continue
             text = msg.get("text")
             if not text or len(text) > MAX_TEXT:
@@ -190,6 +231,22 @@ async def glasses_ws(ws: WebSocket, token: str | None = None) -> None:
                 continue
             if not isinstance(obj, dict):
                 continue
+            if obj.get("type") == "hello":
+                if isinstance(obj.get("device"), str):
+                    sess.device = obj["device"][:40]
+                if isinstance(obj.get("client_id"), str) and obj["client_id"]:
+                    sess.key = ("id", obj["client_id"][:80])
+                if _current is not sess:
+                    if _decide(_current, sess) == "reject":
+                        _rejected += 1
+                        log.info("glasses connection refused: seat taken (current device=%s, refused device=%s)",
+                                 _current.device, sess.device)
+                        await ws.close(code=CLOSE_BUSY, reason="glasses seat taken by another client")
+                        break
+                    await _activate(sess)
+                    active = True
+            elif not active:
+                continue        # 대기 중에는 hello만 본다
             try:
                 await flow.on_glasses_message(obj)
             except Exception:

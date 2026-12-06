@@ -171,7 +171,7 @@ def test_debug_tone_after_hello(rig, monkeypatch):
         assert total == 32000                        # 1초 440Hz
 
 
-def test_new_connection_replaces_old(rig):
+def test_same_client_reconnect_replaces_old(rig):
     client, _, _ = rig
     with connect(client) as old:
         hello(old)
@@ -182,6 +182,80 @@ def test_new_connection_replaces_old(rig):
             client.portal.call(hub.hud, ["새 연결"], "info")
             assert new.receive_json()["lines"][0] == "새 연결"
             assert state.glasses_connected           # 옛 소켓 정리가 새 등록을 지우지 않는다
+
+
+def connect_as(client, ua):
+    return client.websocket_connect(f"/ws/glasses?token={TOKEN}", headers={"user-agent": ua})
+
+
+def refused(ws, device):
+    ws.send_json({"type": "hello", "device": device, "app_version": "0.1.0"})
+    with pytest.raises(WebSocketDisconnect) as e:
+        ws.receive_json()
+    return e.value.code
+
+
+def test_simulator_cannot_displace_real_device(rig):
+    client, _, _ = rig
+    with connect_as(client, "rokid-webview") as dev:
+        hello(dev)
+        before = state.last_gps
+        with connect_as(client, "python-sim") as sim:
+            sim.send_json({"type": "gps", "lat": 1.5, "lng": 2.5, "accuracy_m": 5.0, "ts": 1765000000000})   # 대기 중 메시지는 flow로 가지 않는다
+            assert refused(sim, "fake_glasses") == glasses_ws.CLOSE_BUSY
+        assert state.last_gps is before
+        client.portal.call(hub.hud, ["아직 기기"], "info")
+        assert dev.receive_json()["lines"][0] == "아직 기기"
+        assert state.glasses_connected
+
+
+def test_other_client_takes_over_once_then_displaced_one_is_refused(rig):
+    """같은 device 이름의 두 클라이언트(실기기 + 시뮬레이터): 나중 것이 한 번 이기고, 밀려난 쪽 재접속은 거절 → 루프 없음."""
+    client, _, _ = rig
+    with connect_as(client, "sim-chrome") as a:
+        hello(a)
+        with connect_as(client, "rokid-webview") as b:
+            hello(b)
+            with pytest.raises(WebSocketDisconnect):
+                a.receive_json()
+            for _ in range(2):                                   # 밀려난 a의 자동 재접속
+                with connect_as(client, "sim-chrome") as a2:
+                    assert refused(a2, "rokid") == glasses_ws.CLOSE_BUSY
+            client.portal.call(hub.hud, ["b 유지"], "info")
+            assert b.receive_json()["lines"][0] == "b 유지"
+        assert wait_for(lambda: glasses_ws._current is None)
+    with connect_as(client, "sim-chrome") as a3:                 # b가 끝나면 다시 들어올 수 있다
+        hello(a3)
+
+
+def test_real_device_displaces_simulator_and_client_id_marks_same_client(rig):
+    client, _, _ = rig
+    with connect_as(client, "python-sim") as sim:
+        hello(sim)
+        with connect_as(client, "rokid-webview") as dev:
+            hello(dev)
+            with pytest.raises(WebSocketDisconnect):
+                sim.receive_json()
+    assert wait_for(lambda: glasses_ws._current is None)
+    with connect_as(client, "ua-1") as one:
+        one.send_json({"type": "hello", "device": "rokid", "client_id": "glass-7"})
+        assert one.receive_json()["type"] == "hello_ack"
+        with connect_as(client, "ua-2") as two:                  # IP·UA가 바뀌어도 같은 client_id면 재접속
+            two.send_json({"type": "hello", "device": "rokid", "client_id": "glass-7"})
+            assert two.receive_json()["type"] == "hello_ack"
+            assert glasses_ws._current.banned == set()
+
+
+def test_waiting_connection_without_hello_is_closed(rig, monkeypatch):
+    client, _, _ = rig
+    monkeypatch.setattr(glasses_ws, "HELLO_WAIT_S", 0.05)
+    with connect(client) as cur:
+        hello(cur)
+        with connect(client) as idle:
+            with pytest.raises(WebSocketDisconnect) as e:
+                idle.receive_json()
+            assert e.value.code == glasses_ws.CLOSE_NO_HELLO
+        assert state.glasses_connected
 
 
 # ── 브리지 단위 (SDK 없이) ──
