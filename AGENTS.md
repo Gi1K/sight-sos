@@ -20,6 +20,8 @@
 ## Git
 - 자주 커밋하되 **내 경로만**: `git add <내 경로>` → `git commit -m "WSx: <무엇>"`.
 - 금지: `git add -A`, `git add .`, `git stash`, `git reset --hard`, `git checkout -- .`, 브랜치 전환, 저장소 전체 포맷터 실행.
+- **push는 하지 않는다.** `git-sync` 패널(`scripts/git_sync.sh`)이 2분마다 GitHub(`Gi1K/sight-sos`, 비공개)에 올린다.
+- 커밋 때 `.git/hooks/pre-commit`(`scripts/secret_guard.py`)이 `.env` 비밀값·`.env`·`configuration.local.js`·`.aix`를 막는다. 막히면 그 파일을 `git restore --staged <파일>`하고 비밀값은 `.env`에서만 읽게 고친다. `--no-verify` 금지.
 
 ## 비밀값·안전
 - 키는 `.env`에서만 읽는다 (`from server.config import settings`). 키를 코드·로그·커밋·출력에 남기지 않는다. `.env`를 출력하지 않는다.
