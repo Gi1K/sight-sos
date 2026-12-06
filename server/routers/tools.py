@@ -109,6 +109,7 @@ def spoken_address(addr: str | None) -> str | None:
         return None
     a = _clean(addr)
     a = re.sub(r"\s*(부근|근처)$", "", a)
+    a = re.sub(r",?\s*\d+\s*호$", "", a)  # 호수는 말하지 않는다 (전화에서 "1 1 0호")
     a = re.sub(r"^(서울특별시|서울시|서울)\s+", "", a)
     a = re.sub(r"^\S+구\s+", "", a)
     a = re.sub(r"(로|길)(\d+)(길|번길)", r"\1 \2\3", a)
@@ -127,8 +128,15 @@ def age_phrase(age_s: int | None) -> str:
 def _seen_texts(visual: dict | None) -> str:
     if not visual or not visual.get("readable"):
         return ""
-    texts = [_clean(t.get("text")) for t in (visual.get("texts") or [])[:5] if t.get("confidence") != "low"]
-    return ", ".join(t for t in texts if t)
+    texts: list[str] = []
+    for t in (visual.get("texts") or [])[:5]:
+        x = _clean(t.get("text"))
+        if t.get("confidence") == "low" or not x:
+            continue
+        if any(x in y for y in texts):  # 같은 글자·이미 포함된 조각은 한 번만
+            continue
+        texts = [y for y in texts if y not in x] + [x]
+    return ", ".join(texts)
 
 
 def location_sentence(card: dict, age_s: int | None) -> str:

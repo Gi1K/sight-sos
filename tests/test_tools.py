@@ -175,7 +175,14 @@ def test_b_request_evidence_disabled(monkeypatch):
 def test_spoken_address():
     assert tools_mod.spoken_address("서울 강남구 테헤란로88길 10 부근") == "테헤란로 88길 10"
     assert tools_mod.spoken_address("서울특별시 강남구 삼성로 212") == "삼성로 212"
+    assert tools_mod.spoken_address("서울특별시 강남구 테헤란로88길 10, 110호 부근") == "테헤란로 88길 10"
     assert tools_mod.spoken_address(None) is None
+
+
+def test_seen_texts_dedup():
+    vis = {"readable": True, "texts": [{"text": "10", "confidence": "high"}, {"text": "테헤란로 88길", "confidence": "high"},
+                                      {"text": "테헤란로 88길", "confidence": "medium"}, {"text": "테헤란로 88길 10", "confidence": "high"}]}
+    assert tools_mod._seen_texts(vis) == "테헤란로 88길 10"
 
 
 # ───────────── A: 장소 ─────────────
