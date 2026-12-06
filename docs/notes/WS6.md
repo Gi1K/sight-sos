@@ -105,6 +105,12 @@ uv run python scripts/smoke_call.py --mode bridge
 - 내 쪽 보장: `place_call`은 인시던트당 1통(진행 중이면 기존 상태 반환, 동시에 두 번 불려도 발신 1번 — `test_duplicate_call_prevented`), 실패로 끝났을 때만 최대 3번. 수신은 allowlist 첫 번호(휴대전화 모양)뿐. 발신 뒤 취소는 이번에 넣지 않음.
 - B 프롬프트는 발신 순간의 카드로 만들어진다. 카운트다운 10초 안에 사진 판독(2–4초)이 보통 끝나므로 카드가 반영된다.
 
+## 13:55 발신이 `queued`에서 멈춘 원인 (내 버그, 4182b6c에서 수정)
+- 증상: 실안경 음성 SOS(DEMO-001)에서 동의 → createCall 201, callId `CA9bf20a…`, 이후 status 콜백 없음, 전화도 안 울림.
+- 원인: `Idempotency-Key`가 `incident_id`뿐이었다. 서버를 다시 띄우면 인시던트 번호가 DEMO-001부터 다시 시작하므로, 13:55 요청의 키가 **13:45의 통화와 같아** 한국AI통신이 새로 걸지 않고 그 끝난 통화를 그대로 돌려줬다. `get_call` 결과도 `completed`, 64초, `normal_clearing`, `hangupSource: callee` = 13:45 통화(그 통화는 받은 뒤 2.1초에 첫 음성, 63초 정상 대화).
+- 수정: 키 = `incident_id-인시던트 시작 시각(ms)`(재발신은 `-2`, `-3`). 응답이 이미 아는 callId거나 끝난 상태면 `failed`(`stale_call_returned`)로 알려서 조용히 멈추지 않는다. 테스트 2개 추가.
+- ✅ 확인된 사실: 한국AI통신 `Idempotency-Key`는 **최소 10분 뒤에도** 같은 키면 예전 통화를 201로 그대로 돌려준다 (끝난 통화여도).
+
 ## F8 통화 종료 문장 제안 (lead에게) — `phone_call.summary_for_wearer(status, duration_s, told)`
 | 상황 | 문장 |
 |---|---|
