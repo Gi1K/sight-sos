@@ -4,23 +4,53 @@ import math
 from bisect import bisect_left
 from functools import lru_cache
 from itertools import pairwise
+from typing import Literal, TypedDict
 
 from pydantic import PrivateAttr
 
+from server.config import settings
 from server.core.models import Facility, GpsFix, NavUpdate
 from server.services.facilities import EARTH_RADIUS_M, haversine_m
 from server.services.tmap import Coordinate, Route, RouteStep
 
 ARRIVAL_M = 20.0
 OFF_ROUTE_M = 40.0
-MAX_ACCURACY_M = 50.0
+HARD_ACCURACY_LIMIT_M = 150.0
 STEP_PASS_MARGIN_M = 3.0
+ADVANCE_NOTICE_M = 30.0
+HUD_TURN_LIMIT_M = 60.0
+
+TurnDirection = Literal["left", "right", "straight", "uturn", "slight_left", "slight_right", "crosswalk", "arrive"]
+TURN_DIRECTIONS: dict[int, TurnDirection] = {
+    11: "straight", 12: "left", 13: "right", 14: "uturn",
+    16: "left", 17: "slight_left", 18: "slight_right", 19: "right",
+    211: "crosswalk", 212: "crosswalk", 213: "crosswalk", 214: "crosswalk",
+    215: "crosswalk", 216: "crosswalk", 217: "crosswalk", 201: "arrive",
+}
+
+
+class TurnCue(TypedDict):
+    dir: TurnDirection
+    dist_m: int
 
 
 class _RouteUpdate(NavUpdate):
     # Two successive guide points can have the same description. Keep their
     # identity for speech deduplication without adding fields to the payload.
     _guide_point: tuple[Coordinate, int] | None = PrivateAttr(default=None)
+    _guide_turn_type: int | None = PrivateAttr(default=None)
+    _hud_turn: TurnCue | None = PrivateAttr(default=None)
+
+
+def usable_fix(fix: GpsFix) -> bool:
+    accuracy = fix.accuracy_m
+    return (-90 <= fix.lat <= 90 and -180 <= fix.lng <= 180
+            and (accuracy is None or 0 <= accuracy <= HARD_ACCURACY_LIMIT_M))
+
+
+def degraded_accuracy(fix: GpsFix) -> bool:
+    accuracy = fix.accuracy_m
+    return accuracy is not None and settings.NAV_MAX_ACCURACY_M < accuracy <= HARD_ACCURACY_LIMIT_M
 
 
 def _project(
@@ -75,29 +105,41 @@ def _measure(
 
 def progress(route: Route, fix: GpsFix) -> NavUpdate:
     target = route.facility
-    if not (-90 <= fix.lat <= 90 and -180 <= fix.lng <= 180):
+    if not usable_fix(fix):
         return NavUpdate(facility=target, remaining_m=route.total_distance_m, paused_reason="low_accuracy")
 
-    accuracy = fix.accuracy_m
-    if accuracy is not None and (not math.isfinite(accuracy) or not 0 <= accuracy <= MAX_ACCURACY_M):
-        return NavUpdate(facility=target, remaining_m=route.total_distance_m, paused_reason="low_accuracy")
+    degraded = degraded_accuracy(fix)
+    if not degraded and haversine_m(fix.lat, fix.lng, target.lat, target.lng) <= ARRIVAL_M:
+        update = _RouteUpdate(facility=target, remaining_m=0.0, arrived=True)
+        if any(step.turn_type == 201 for step in route.steps):
+            update._hud_turn = {"dir": "arrive", "dist_m": 0}
+        return update
 
-    if haversine_m(fix.lat, fix.lng, target.lat, target.lng) <= ARRIVAL_M:
-        return NavUpdate(facility=target, remaining_m=0.0, arrived=True)
-
-    guides = tuple(step for step in route.steps if step.point_type != "EP" and step.description)
-    cumulative, guide_distances = _measure(route.points, guides)
+    cumulative, step_distances = _measure(route.points, route.steps)
     along_m, lateral_m = _project(route.points, cumulative, (fix.lng, fix.lat))
     remaining_m = max(0.0, cumulative[-1] - along_m)
-    if lateral_m >= OFF_ROUTE_M:
+    if lateral_m > max(OFF_ROUTE_M, fix.accuracy_m or 0):
         return NavUpdate(facility=target, remaining_m=remaining_m, off_route=True)
 
     update = _RouteUpdate(facility=target, remaining_m=remaining_m)
+    guides = [(step, distance) for step, distance in zip(route.steps, step_distances)
+              if step.point_type != "EP" and step.description]
     if guides:
-        index = min(bisect_left(guide_distances, along_m - STEP_PASS_MARGIN_M), len(guides) - 1)
-        update.next_instruction = guides[index].description
-        update.distance_to_next_m = max(0.0, guide_distances[index] - along_m)
-        update._guide_point = (guides[index].point, index)
+        index = min(bisect_left(guides, along_m - STEP_PASS_MARGIN_M, key=lambda guide: guide[1]), len(guides) - 1)
+        step, guide_m = guides[index]
+        update.next_instruction = step.description
+        update.distance_to_next_m = max(0.0, guide_m - along_m)
+        update._guide_point = (step.point, index)
+        update._guide_turn_type = step.turn_type
+    if not degraded:
+        for step, step_m in zip(route.steps, step_distances):
+            ahead_m = step_m - along_m
+            if ahead_m > HUD_TURN_LIMIT_M:
+                break
+            direction = TURN_DIRECTIONS.get(step.turn_type)
+            if direction and ahead_m >= -STEP_PASS_MARGIN_M:
+                update._hud_turn = {"dir": direction, "dist_m": max(0, round(ahead_m))}
+                break
     return update
 
 
@@ -165,3 +207,50 @@ def speak_line(prev: NavUpdate | None, cur: NavUpdate, lang: str) -> str | None:
         prefix = f"In {next_distance} meters. " if en else f"약 {next_distance}미터 앞이에요. "
         return prefix + cur.next_instruction
     return cur.next_instruction
+
+
+def hud_turn(update: NavUpdate) -> TurnCue | None:
+    return getattr(update, "_hud_turn", None)
+
+
+_VOICE_KO = {
+    "straight": "직진이에요", "left": "왼쪽이에요", "right": "오른쪽이에요", "uturn": "돌아서 가요",
+    "slight_left": "살짝 왼쪽이에요", "slight_right": "살짝 오른쪽이에요", "crosswalk": "횡단보도를 건너요",
+}
+_VOICE_EN = {
+    "straight": "continue straight", "left": "turn left", "right": "turn right", "uturn": "turn around",
+    "slight_left": "bear left", "slight_right": "bear right", "crosswalk": "cross at the crosswalk",
+}
+
+
+def guide_voice_line(
+    update: NavUpdate, spoken: set[tuple[int, str]], lang: str, *, announce_new: bool = True,
+) -> str | None:
+    """Issue each step and approach cue once per route, including during GPS jitter."""
+    point = getattr(update, "_guide_point", None)
+    description = update.next_instruction
+    if point is None or not description or update.off_route or update.paused_reason or update.arrived:
+        return None
+
+    _, index = point
+    new_cue = (index, "step")
+    approach_cue = (index, "approach")
+    new_step = new_cue not in spoken
+    spoken.add(new_cue)
+    if new_step and not announce_new:
+        return None
+
+    direction = TURN_DIRECTIONS.get(getattr(update, "_guide_turn_type", None))
+    en = lang == "en"
+    instruction = (_VOICE_EN if en else _VOICE_KO).get(direction)
+    if not instruction:
+        return f"{_short_instruction(description, 30).rstrip('.')}." if new_step else None
+
+    distance = update.distance_to_next_m
+    if distance is not None and 0 < distance <= ADVANCE_NOTICE_M and approach_cue not in spoken:
+        spoken.add(approach_cue)
+        meters = max(1, round(distance))
+        return f"In {meters} meters, {instruction}." if en else f"{meters}미터 앞에서 {instruction}."
+    if new_step:
+        return f"Next, {instruction}." if en else f"다음은 {instruction}."
+    return None

@@ -58,10 +58,10 @@ def test_projected_route_distance_decreases_until_arrival(sample, target):
 def test_off_route_and_low_accuracy_suppress_directions(sample, target):
     route = tmap.parse_route(sample, target)
     lng, lat = route.points[0]
-    paused = nav.progress(route, gps((lng, lat), accuracy=80))
+    paused = nav.progress(route, gps((lng, lat), accuracy=151))
     assert paused.paused_reason == "low_accuracy"
     assert not paused.arrived
-    assert not nav.progress(route, gps((target.lng, target.lat), accuracy=80)).arrived
+    assert not nav.progress(route, gps((target.lng, target.lat), accuracy=151)).arrived
     assert nav.progress(route, gps((lng, lat), accuracy=50)).paused_reason is None
     assert not nav.progress(route, gps((lng, lat - 0.00035))).off_route
     off_route = nav.progress(route, gps((lng, lat - 0.00037)))
@@ -71,6 +71,14 @@ def test_off_route_and_low_accuracy_suppress_directions(sample, target):
         assert update.distance_to_next_m is None
         assert not nav.hud_lines(update, "ko")[0].startswith("→")
         assert nav.speak_line(None, update, "ko") is None
+
+
+def test_off_route_threshold_grows_with_reported_accuracy(sample, target):
+    route = tmap.parse_route(sample, target)
+    lng, lat = route.points[0]
+    position = (lng, lat - 0.00055)
+    assert nav.progress(route, gps(position, accuracy=30)).off_route
+    assert not nav.progress(route, gps(position, accuracy=80)).off_route
 
 
 def test_hud_and_speech_use_tmap_description(sample, target):

@@ -44,6 +44,8 @@ async def until(predicate):
 async def incident(monkeypatch, tmp_path):
     monkeypatch.setattr(settings, "GPS_MODE", "live")
     monkeypatch.setattr(settings, "NAV_MODE", "tmap")
+    monkeypatch.setattr(settings, "NAV_MAX_ACCURACY_M", 80)
+    monkeypatch.setattr(settings, "NAV_VOICE", True)
     monkeypatch.setattr(settings, "DEMO_LANG", "ko")
     monkeypatch.setattr(flow, "LOG_DIR", tmp_path)
     monkeypatch.setattr(flow, "_navigation", None)
@@ -112,7 +114,7 @@ async def test_accuracy_pause_and_consecutive_off_route_fixes(incident, monkeypa
     await until(lambda: incident.nav.status == "active")
     await flow.on_gps(off_route)
     assert incident.nav.last.off_route and incident.card.navigation_status == "paused"
-    low_accuracy = off_route.model_copy(update={"accuracy_m": 80})
+    low_accuracy = off_route.model_copy(update={"accuracy_m": 151})
     await flow.on_gps(low_accuracy)
     assert incident.nav.last.paused_reason == "low_accuracy"
     assert incident.nav.last.next_instruction is None
@@ -153,7 +155,7 @@ async def test_arrival_denial_waits_until_reentering_radius(incident, monkeypatc
     await flow.start_navigation(target.id)
     await until(lambda: incident.nav.status == "active")
     destination = gps(target.lat, target.lng)
-    await flow.on_gps(destination.model_copy(update={"accuracy_m": 80}))
+    await flow.on_gps(destination.model_copy(update={"accuracy_m": 100}))
     assert incident.pending_question is None
     await flow.on_gps(destination)
     assert incident.pending_question == "arrival_confirm"
@@ -271,3 +273,104 @@ async def test_fake_glasses_navigation_switch_and_arrival(incident, monkeypatch)
 
     monkeypatch.setattr(tmap, "route", route)
     assert await exercise_fake_glasses(lambda: routes[-1].points) == ("CU 대치메트로칸점", "세븐일레븐 대치으뜸점")
+
+
+async def test_guidance_cues_and_turn_marker_survive_gps_jitter(incident, monkeypatch):
+    from server.services import agora_agents
+
+    state.agent_a_id = "agent-a"
+    sent = AsyncMock()
+    monkeypatch.setattr(agora_agents, "speak", sent)
+    target = nearest(*START)[-1][0]
+    length = haversine_m(*START, target.lat, target.lng)
+
+    def point(m):
+        return (START[1] + (target.lng - START[1]) * m / length,
+                START[0] + (target.lat - START[0]) * m / length)
+
+    guides = (
+        tmap.RouteStep(point(0), "보행자도로를 따라 이동", 200, "SP"),
+        tmap.RouteStep(point(70), "건물에서 우회전 후 이동", 13, "GP"),
+        tmap.RouteStep(point(180), "편의점에서 좌회전 후 이동", 12, "GP"),
+        tmap.RouteStep(point(length), "도착", 201, "EP"),
+    )
+    route = tmap.Route(target, tuple(guide.point for guide in guides), guides, length, length)
+    monkeypatch.setattr(tmap, "route", AsyncMock(return_value=route))
+
+    async def advance(m, accuracy=10):
+        lng, lat = point(m)
+        await flow.on_gps(gps(lat, lng, accuracy))
+        await asyncio.sleep(0)
+
+    await flow.start_navigation(target.id, announce_intro=False)
+    await until(lambda: incident.nav.status == "active")
+    assert sent.await_count == 0
+    assert hub.last_hud["turn"] is None
+
+    await advance(20)
+    await until(lambda: sent.await_count == 1)
+    assert sent.await_args.args == ("agent-a", "다음은 오른쪽이에요.")
+    assert sent.await_args.kwargs == {"priority": "APPEND"}
+    assert hub.last_hud["turn"] == {"dir": "right", "dist_m": 50}
+
+    incident.call.status = "in-progress"
+    await advance(40.2, accuracy=80)
+    await until(lambda: sent.await_count == 2)
+    assert sent.await_args.args == ("agent-a", "30미터 앞에서 오른쪽이에요.")
+    assert sent.await_args.kwargs == {"priority": "IGNORE"}
+    assert hub.last_hud["turn"] == {"dir": "right", "dist_m": 30}
+    await advance(39)
+    await advance(42)
+    assert sent.await_count == 2
+
+    trusted_lines = hub.last_hud["lines"][:2]
+    await advance(140, accuracy=92)
+    assert incident.nav.status == "active"
+    assert hub.last_hud["lines"] == [*trusted_lines, "위치 오차 큼 · ±92m"]
+    assert hub.last_hud["turn"] is None
+    assert sent.await_count == 2
+
+    await advance(140, accuracy=80)
+    await until(lambda: sent.await_count == 3)
+    assert sent.await_args.args == ("agent-a", "다음은 왼쪽이에요.")
+    assert hub.last_hud["turn"] == {"dir": "left", "dist_m": 40}
+    await advance(152)
+    await until(lambda: sent.await_count == 4)
+    assert sent.await_args.args == ("agent-a", "28미터 앞에서 왼쪽이에요.")
+    await advance(44)  # GPS moves back to a previously announced step.
+    await advance(154)
+    assert sent.await_count == 4
+
+    await advance(length)
+    assert incident.nav.status == "arrived_pending_confirm"
+    assert hub.last_hud["turn"] == {"dir": "arrive", "dist_m": 0}
+
+
+async def test_reroute_voice_is_once_and_nav_voice_switch_keeps_hud(incident, monkeypatch):
+    sent = AsyncMock()
+    lookup = AsyncMock(side_effect=walking_route)
+    target = nearest(*START)[-1][0]
+    monkeypatch.setattr(tmap, "route", lookup)
+    monkeypatch.setattr(flow, "announce", sent)
+    await flow.start_navigation(target.id)
+    await until(lambda: incident.nav.status == "active")
+    assert all("다시 찾았어요" not in call.args[0] for call in sent.await_args_list)
+
+    away = gps(START[0] + 0.001, START[1], accuracy=80)
+    await flow.on_gps(away)
+    await flow.on_gps(away)
+    await until(lambda: lookup.await_count == 2 and incident.nav.status == "active")
+    await until(lambda: any("길을 다시 찾았어요." in call.args[0] for call in sent.await_args_list))
+    await flow.on_gps(away)
+    await flow.on_gps(away)
+    assert sum("길을 다시 찾았어요." in call.args[0] for call in sent.await_args_list) == 1
+
+    monkeypatch.setattr(settings, "NAV_VOICE", False)
+    sent.reset_mock()
+    await flow.start_navigation(target.id)
+    await until(lambda: lookup.await_count == 3 and incident.nav.status == "active")
+    await flow.on_gps(gps(target.lat, target.lng))
+    await asyncio.sleep(0)
+    sent.assert_not_awaited()
+    assert incident.nav.status == "arrived_pending_confirm"
+    assert hub.last_hud["turn"] == {"dir": "arrive", "dist_m": 0}

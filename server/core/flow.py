@@ -646,6 +646,9 @@ class _Navigation:
     route_unavailable: bool = False
     off_route_fixes: int = 0
     last_guidance: NavUpdate | None = None
+    voice_cues: set[tuple[int, str]] = field(default_factory=set)
+    skip_first_voice_step: bool = False
+    reroute_voice_pending: bool = False
     arrival_declined: bool = False
     speech: set[asyncio.Task[None]] = field(default_factory=set)
 
@@ -675,16 +678,19 @@ def nav_route_view() -> dict:
     return view
 
 
-def _usable_nav_fix(fix: GpsFix) -> bool:
-    return (-90 <= fix.lat <= 90 and -180 <= fix.lng <= 180
-            and (fix.accuracy_m is None or 0 <= fix.accuracy_m <= nav.MAX_ACCURACY_M))
+def _announce_navigation(run: _Navigation, text: str, *, during_status: str | None, route_id: str | None) -> None:
+    if not settings.NAV_VOICE:
+        return
 
-
-def _announce_navigation(run: _Navigation, text: str, *, during_status: str | None) -> None:
     async def speak() -> None:
         status = run.incident.nav.status
-        if _current_navigation(run) and status != "confirmed" and during_status in (None, status):
-            await announce(text)
+        if not _current_navigation(run) or status == "confirmed":
+            return
+        if during_status is not None and (during_status != status or route_id != run.route_id):
+            return
+        call = run.incident.call.status
+        priority = "IGNORE" if call in ("requested", "queued", "initiated", "ringing", "in-progress") else "APPEND"
+        await announce(text, priority=priority)
 
     task = asyncio.create_task(speak())
     run.speech.add(task)
@@ -702,6 +708,7 @@ async def _publish_navigation(
     previous_status = inc.nav.status
     lang = settings.DEMO_LANG
     en = lang == "en"
+    degraded = nav.degraded_accuracy(fix)
     speech = None
     if loading or update.paused_reason or update.off_route:
         inc.nav.status = "paused"
@@ -717,8 +724,24 @@ async def _publish_navigation(
             speech = nav.speak_line(None, update, lang)
     else:
         inc.nav.status = "active"
-        speech = nav.speak_line(run.last_guidance, update, lang)
-        run.last_guidance = update
+        if degraded:
+            trusted = run.last_guidance
+            update = update.model_copy(update={
+                "next_instruction": trusted.next_instruction if trusted else None,
+                "distance_to_next_m": trusted.distance_to_next_m if trusted else None,
+                "remaining_m": trusted.remaining_m if trusted else update.remaining_m,
+            })
+        else:
+            run.last_guidance = update
+            if settings.NAV_VOICE:
+                speech = nav.guide_voice_line(update, run.voice_cues, lang, announce_new=not run.skip_first_voice_step)
+                if run.voice_cues:
+                    run.skip_first_voice_step = False
+
+    if run.reroute_voice_pending and not degraded and inc.nav.status in ("active", "arrived_pending_confirm"):
+        run.reroute_voice_pending = False
+        found = "I found a new route." if en else "길을 다시 찾았어요."
+        speech = f"{found} {speech}" if speech else found
 
     inc.nav.last = update
     location_changed = (-90 <= fix.lat <= 90 and -180 <= fix.lng <= 180 and inc.card.location != fix)
@@ -737,12 +760,22 @@ async def _publish_navigation(
         lines = [run.target.name, "Arrival unconfirmed" if en else "도착 미확인", ""]
     else:
         lines = nav.hud_lines(update, lang)
+    if degraded and not update.arrived:
+        if run.last_guidance is not None:
+            lines[:2] = nav.hud_lines(run.last_guidance, lang)[:2]
+        accuracy_m = round(fix.accuracy_m)
+        lines[2] = f"GPS ±{accuracy_m}m" if en else f"위치 오차 큼 · ±{accuracy_m}m"
     status = inc.nav.status
-    level = "warn" if inc.nav.status == "paused" and not loading else "nav"
-    await hub.hud(lines, level)
+    route_id = run.route_id
+    level = "warn" if status == "paused" and not loading else "nav"
+    turn = nav.hud_turn(update) if level == "nav" and nav.usable_fix(fix) and not degraded else None
+    if turn is None:
+        await hub.hud(lines, level)
+    else:
+        await hub.hud(lines, level, turn=turn)
     if _current_navigation(run) and (intro or speech):
         _announce_navigation(run, " ".join(part for part in (intro, speech) if part),
-                             during_status=None if intro else status)
+                             during_status=None if intro else status, route_id=route_id)
 
 
 def _request_navigation_route(run: _Navigation, fix: GpsFix) -> None:
@@ -763,10 +796,13 @@ async def _fetch_navigation_route(run: _Navigation, fix: GpsFix) -> None:
     if not _current_navigation(run) or run.incident.nav.status == "confirmed":
         return
 
+    run.reroute_voice_pending = run.route is not None and route is not None
     run.route = route
     run.route_id = uuid.uuid4().hex if route else None
     run.route_unavailable = route is None
-    run.last_guidance = None
+    run.voice_cues.clear()
+    if run.reroute_voice_pending:
+        run.skip_first_voice_step = False
     incident_log("navigation_route_ready" if route else "navigation_route_unavailable",
                  place_id=run.target.id, distance_m=route.total_distance_m if route else None)
     # GPS frames can arrive while TMAP is serving the request.
@@ -781,7 +817,7 @@ async def _advance_navigation(run: _Navigation, fix: GpsFix, *, count_off_route:
         return
 
     loading = False
-    if not _usable_nav_fix(fix):
+    if not nav.usable_fix(fix):
         previous = inc.nav.last
         distance = previous.remaining_m if previous else nav.static_update(fix, run.target).remaining_m
         update = NavUpdate(facility=run.target, remaining_m=distance, paused_reason="low_accuracy")
@@ -857,7 +893,7 @@ async def start_navigation(place_id: str | None, announce_intro: bool = True) ->
             speech.cancel()
 
     switching = inc.nav.target is not None and inc.nav.target.id != target.id
-    run = _Navigation(inc, target)
+    run = _Navigation(inc, target, skip_first_voice_step=not announce_intro)
     _navigation = run
     inc.nav.target = target
     inc.nav.last = None
@@ -866,7 +902,7 @@ async def start_navigation(place_id: str | None, announce_intro: bool = True) ->
         inc.pending_question = None
 
     update = nav.static_update(fix, target)
-    usable_fix = _usable_nav_fix(fix)
+    usable_fix = nav.usable_fix(fix)
     loading = usable_fix and settings.NAV_MODE != "static"
     if not usable_fix:
         update.paused_reason = "low_accuracy"

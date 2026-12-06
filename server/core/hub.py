@@ -44,11 +44,12 @@ async def send_glasses_audio(pcm16k: bytes) -> bool:
         return False
 
 
-async def hud(lines: list[str], level: str = "info") -> None:
+async def hud(lines: list[str], level: str = "info", *, turn: dict | None = None) -> None:
     """HUD 3줄, 줄당 한글 16자 (계약 §5)."""
     from server.core.state import now_ms
 
     global last_hud
     lines = [(l or "")[:16] for l in (lines + ["", "", ""])[:3]]
-    last_hud = {"lines": lines, "level": level, "ts": now_ms()}
-    await send_glasses_json({"type": "hud", "lines": lines, "level": level})
+    payload = {"lines": lines, "level": level, "turn": turn if level == "nav" else None}
+    last_hud = {**payload, "ts": now_ms()}
+    await send_glasses_json({"type": "hud", **payload})

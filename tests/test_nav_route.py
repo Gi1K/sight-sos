@@ -40,6 +40,7 @@ async def test_empty_route_is_read_only_and_not_cached(client):
 async def test_route_coordinates_follow_active_destination_and_reroutes(client, monkeypatch, tmp_path):
     monkeypatch.setattr(settings, "NAV_MODE", "tmap")
     monkeypatch.setattr(settings, "GPS_MODE", "live")
+    monkeypatch.setattr(settings, "NAV_MAX_ACCURACY_M", 80)
     monkeypatch.setattr(flow, "LOG_DIR", tmp_path)
     monkeypatch.setattr(flow, "_navigation", None)
     state.last_gps = fix()
@@ -77,7 +78,7 @@ async def test_route_coordinates_follow_active_destination_and_reroutes(client, 
         assert original["coordinates"] == [[127.0, 37.5], [127.0, 37.503]]
         assert original["route_id"] and await view() == original
 
-        await flow.on_gps(fix(accuracy=80))
+        await flow.on_gps(fix(accuracy=151))
         await no_geometry(first)
         await flow.on_gps(fix())
         assert await view() == original
