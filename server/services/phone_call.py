@@ -7,6 +7,7 @@
 import asyncio
 import importlib
 import logging
+import os
 import secrets
 import time
 from dataclasses import dataclass, field
@@ -25,6 +26,10 @@ OPENING = {"ko": "안녕하세요. 해커톤 모의 신고입니다. 실제 긴�
 RETRYABLE = frozenset({"failed", "busy", "no-answer", "canceled", "rejected"})
 MAX_ATTEMPTS = 3
 TOKEN_TTL_S = 45  # VoiceML 응답 뒤 이 시간 안에 Stream start가 와야 한다
+# 벨이 울리는 동안 브리지를 미리 열고 고지문을 미리 말하게 해 둔다 → 받자마자 고지문이 들린다.
+# 실패하면 예전 방식(Stream 시작 뒤 speak)으로 자동 복귀. 끄려면 서버를 PHONE_PREPARE=0 으로 띄운다.
+PREPARE = os.environ.get("PHONE_PREPARE", "1") != "0"
+PREPARE_DELAY_S = 0.5
 
 
 @dataclass
@@ -41,6 +46,9 @@ class CallRecord:
     stream_started: bool = False
     finished: bool = False
     fake: bool = False                # 발신 없는 점검용 (가짜 전화 스트림)
+    bridge: object | None = None      # 미리 연 브리지 (PREPARE)
+    opening_spoken: bool = False      # 고지문 speak가 이미 성공했는가
+    prepare_task: asyncio.Task | None = None
 
 
 _calls: dict[str, CallRecord] = {}
@@ -154,6 +162,7 @@ async def _place(incident: Incident, attempt: int) -> CallState:
     status = data.get("status") if data.get("status") in ("queued", "initiated", "ringing", "in-progress") else "queued"
     _calls[call_id] = CallRecord(call_id=call_id, kind="bridge", incident_id=incident.incident_id, seq=incident.seq,
                                  agent_b_id=agent_b_id, status=status)
+    start_prepare(_calls[call_id])
     log.info("call placed incident=%s call=%s to=%s recording=%s", incident.incident_id, call_id,
              kat.mask(body["To"]), data.get("recording"))
     return CallState(mode=mode, status=status, call_id=call_id, agent_b_id=agent_b_id, updated_at=now_ms())
@@ -181,7 +190,28 @@ async def place_fake(incident: Incident) -> CallRecord:
     rec = _calls[call_id] = CallRecord(call_id=call_id, kind="bridge", incident_id=incident.incident_id,
                                        seq=incident.seq, agent_b_id=agent_b_id, status="in-progress", fake=True)
     log.info("fake call registered incident=%s call=%s", incident.incident_id, call_id)
+    start_prepare(rec)
     return rec
+
+
+def start_prepare(rec: CallRecord) -> None:
+    if PREPARE and rec.kind == "bridge" and rec.seq is not None:
+        rec.prepare_task = asyncio.create_task(_prepare(rec))
+
+
+async def _prepare(rec: CallRecord) -> None:
+    """벨이 울리는 동안: 브리지 접속 → 고지문 speak. B의 음성은 브리지 큐에 쌓였다가 Stream이 열리면 바로 나간다."""
+    try:
+        manager = importlib.import_module("server.bridge.manager")
+        rec.bridge = await manager.open_phone_bridge(rec.seq)
+        await asyncio.sleep(PREPARE_DELAY_S)
+        await _agents().speak(rec.agent_b_id, OPENING[lang()], "INTERRUPT", False)
+        rec.opening_spoken = True
+        log.info("call prepared (bridge open, opening queued) call=%s", rec.call_id)
+    except asyncio.CancelledError:
+        raise
+    except Exception as e:  # 예전 방식으로 복귀: /ws/phone이 Stream 시작 뒤 speak
+        log.warning("prepare failed, falling back to in-stream opening: %s", type(e).__name__)
 
 
 async def _leave(agent_b_id: str | None) -> None:
@@ -199,6 +229,13 @@ async def finish(rec: CallRecord) -> None:
         return
     rec.finished = True
     rec.token = None
+    if rec.prepare_task and not rec.prepare_task.done():
+        rec.prepare_task.cancel()
+    if rec.bridge is not None and not rec.stream_started and rec.seq is not None:
+        try:   # 미리 연 브리지를 Stream 없이 끝난 통화(안 받음 등)에서 닫는다
+            await importlib.import_module("server.bridge.manager").close_phone_bridge(rec.seq)
+        except Exception:
+            log.exception("close prepared bridge failed")
     await _leave(rec.agent_b_id)
 
 

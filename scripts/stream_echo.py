@@ -187,7 +187,7 @@ async def transcribe_ulaw(ulaw: bytes, path: Path) -> str:
     return r.text.strip()
 
 
-async def fake_phone(server: str, barge: bool, opening_only: bool = False) -> int:
+async def fake_phone(server: str, barge: bool, opening_only: bool = False, ring_s: float = 0.0) -> int:
     import audioop
     import httpx
     from server.config import ROOT, settings
@@ -206,6 +206,9 @@ async def fake_phone(server: str, barge: bool, opening_only: bool = False) -> in
             return 1
         say(f"{G}✓", f"가짜 통화 기록 {data['call_id']} · {data['incident_id']} · 에이전트 B 시작")
         results: dict = {"incident": data["incident_id"], "answers": []}
+        if ring_s:
+            say(f"{D}·", f"벨 울리는 시간 {ring_s:.0f}초 흉내")
+            await asyncio.sleep(ring_s)
         ws_url = server.replace("http", "ws", 1) + "/ws/phone"
         async with websockets.connect(ws_url, max_size=None) as ws:
             await ws.send(json.dumps({"event": "connected"}))
@@ -302,9 +305,10 @@ async def main() -> None:
     p.add_argument("--server", default="http://127.0.0.1:8000")
     p.add_argument("--no-barge", action="store_true")
     p.add_argument("--opening-only", action="store_true", help="고지문만 받고 받아쓰기로 잘림 여부 확인")
+    p.add_argument("--ring", type=float, default=0.0, help="받기 전 벨 울리는 시간(초) 흉내")
     a = p.parse_args()
     if a.fake_phone:
-        sys.exit(await fake_phone(a.server, not a.no_barge, a.opening_only))
+        sys.exit(await fake_phone(a.server, not a.no_barge, a.opening_only, a.ring))
     if a.selftest:
         await selftest(a.port)
         return

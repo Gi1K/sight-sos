@@ -281,7 +281,15 @@ async def _run_bridge(ws: WebSocket, rec: phone_call.CallRecord) -> None:
     abort = asyncio.Event()
     bridge = None
     try:
-        bridge = await manager.open_phone_bridge(rec.seq)
+        task = rec.prepare_task
+        if task is not None and not task.done():      # 받자마자 Stream이 열렸다 — 준비가 끝나길 잠깐 기다린다
+            await asyncio.wait({task}, timeout=4.0)
+            if not task.done():
+                task.cancel()
+        bridge = rec.bridge if rec.bridge is not None and not getattr(rec.bridge, "_closed", False) else None
+        if bridge is None:
+            rec.opening_spoken = False
+            bridge = await manager.open_phone_bridge(rec.seq)
     except Exception:
         log.exception("open_phone_bridge failed")
         await phone_call.finish(rec)
@@ -332,7 +340,13 @@ async def _run_bridge(ws: WebSocket, rec: phone_call.CallRecord) -> None:
         abort.set()               # 고지 없이 대화하지 않는다 → 소켓을 닫으면 VoiceML이 <Hangup/>으로 넘어간다
 
     try:
-        tasks = [asyncio.create_task(pump()), asyncio.create_task(opening())]
+        tasks = [asyncio.create_task(pump())]
+        if rec.opening_spoken:        # 벨이 울리는 동안 이미 말해 둠 → 큐에 쌓인 고지문이 바로 나간다
+            s["opened"] = True
+            s["guard_until"] = time.monotonic() + OPENING_GUARD_S
+            flow.incident_log("phone_opening_spoken", call_id=rec.call_id, attempt=0, prepared=True)
+        else:
+            tasks.append(asyncio.create_task(opening()))
         flow.incident_log("phone_stream_start", call_id=rec.call_id)
         up, voiced = None, 0
         async for ev in _events(ws, t0, abort):
@@ -361,7 +375,7 @@ async def _run_bridge(ws: WebSocket, rec: phone_call.CallRecord) -> None:
             t.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
         stats = {"call_id": rec.call_id, "frames_in": s["in"], "frames_out": s["out"], "clears": s["clears"],
-                 "first_out_s": s["first_out_s"], "opened": s["opened"],
+                 "first_out_s": s["first_out_s"], "opened": s["opened"], "prepared": rec.opening_spoken,
                  "backlog_max_s": round(s["backlog_max"], 2), "secs": round(time.monotonic() - t0, 1)}
         log.info("phone stream end %s", stats)
         try:

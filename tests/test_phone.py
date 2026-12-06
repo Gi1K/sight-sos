@@ -103,6 +103,7 @@ def env(monkeypatch, tmp_path):
     monkeypatch.setattr(phone, "OPENING_RETRY_S", 0.0)
     monkeypatch.setattr(phone, "OPENING_GUARD_S", 0.0)
     monkeypatch.setattr(phone, "_streams", 0)
+    monkeypatch.setattr(phone_call, "PREPARE", False)      # 미리 준비는 전용 테스트에서만
     phone_call.reset()
     yield types.SimpleNamespace(agents=agents, manager=manager, created=created, logs=tmp_path)
     phone_call.reset()
@@ -468,3 +469,42 @@ def test_summary_for_wearer_is_factual(env):
     assert s("ringing") is None
     for text in (s("completed", 54, True), s("failed"), s("busy")):
         assert "출동" not in text and "접수" not in text
+
+
+def test_prepared_call_plays_opening_at_once(client, env, monkeypatch):
+    """벨이 울리는 동안 브리지를 열고 고지문을 말해 두면, Stream이 열리자마자 큐의 음성이 나간다 (speak는 한 번)."""
+    monkeypatch.setattr(phone_call, "PREPARE", True)
+    monkeypatch.setattr(phone_call, "PREPARE_DELAY_S", 0.0)
+    r = client.post("/phone/smoke?mode=fake", headers={"X-Tool-Secret": "tool"}).json()
+    assert wait_for(lambda: env.agents.spoken) and env.manager.opened == [1]
+    with client.websocket_connect("/ws/phone") as ws:
+        ws.send_text(start_event(r["call_id"], r["token"]))
+        assert json.loads(ws.receive_text())["event"] == "media"
+        ws.send_text(json.dumps({"event": "media", "media": {"track": "inbound", "payload": QUIET}}))
+        ws.send_text(json.dumps({"event": "stop"}))
+        assert wait_for(lambda: env.manager.closed == [1])
+    assert len(env.agents.spoken) == 1 and env.manager.opened == [1]        # 다시 열지도, 다시 말하지도 않음
+    assert len(env.manager.bridge.pushed) >= 636                             # 고지가 끝났으니 상대 음성이 B에 전달됨
+
+
+def test_prepare_failure_falls_back_to_in_stream_opening(client, env, monkeypatch):
+    monkeypatch.setattr(phone_call, "PREPARE", True)
+    monkeypatch.setattr(phone_call, "PREPARE_DELAY_S", 0.0)
+    env.agents.fail_speak = True
+    r = client.post("/phone/smoke?mode=fake", headers={"X-Tool-Secret": "tool"}).json()
+    assert wait_for(lambda: phone_call.record(r["call_id"]).prepare_task.done())
+    env.agents.fail_speak = False
+    with client.websocket_connect("/ws/phone") as ws:
+        ws.send_text(start_event(r["call_id"], r["token"]))
+        assert json.loads(ws.receive_text())["event"] == "media"
+        assert wait_for(lambda: len(env.agents.spoken) == 1)                 # Stream 안에서 고지문 speak
+        ws.send_text(json.dumps({"event": "stop"}))
+
+
+def test_unanswered_prepared_call_closes_bridge(client, env, monkeypatch):
+    monkeypatch.setattr(phone_call, "PREPARE", True)
+    monkeypatch.setattr(phone_call, "PREPARE_DELAY_S", 0.0)
+    r = client.post("/phone/smoke?mode=fake", headers={"X-Tool-Secret": "tool"}).json()
+    assert wait_for(lambda: env.agents.spoken)
+    assert client.post("/phone/status", json={"CallId": r["call_id"], "CallStatus": "no-answer"}).status_code == 200
+    assert env.manager.closed == [1] and env.agents.left == ["agent-b-1"]
