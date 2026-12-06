@@ -344,7 +344,8 @@ async def test_photo_during_evidence_wait_is_used_as_answer(env, monkeypatch):
 
     async def analyze(path, request_id, captured_at, source, purpose="initial"):
         return VisualObservation(request_id=request_id, captured_at=captured_at, source="rokid_camera", purpose=purpose,
-                                 texts=[OcrText(text="50", confidence="high")], summary="건물번호 50",
+                                 texts=[OcrText(text="50", confidence="high"),
+                                        OcrText(text="테헤란로88길 50", confidence="high")], summary="건물번호 50",
                                  readable=True, model="fake", latency_ms=1)
 
     monkeypatch.setattr(vlm, "analyze_photo", analyze)
