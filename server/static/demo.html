@@ -89,6 +89,35 @@ footer {margin-top:18px;border-top:1px solid var(--line);padding-top:12px;color:
 @media (max-width:350px) {.drill {display:block}.identity {align-items:flex-start;flex-direction:column;gap:2px}}
 </style>
 <!-- WS5 MAP START: CSS -->
+<style>
+#route-map-panel {min-width:0;margin-top:16px}
+#route-map {height:clamp(210px,23vh,255px);overflow:hidden;border:1px solid var(--line);border-radius:5px;background:#101811;isolation:isolate}
+#route-map .leaflet-tile-pane {filter:invert(.93) hue-rotate(180deg) saturate(.65) brightness(.88)}
+#route-map .leaflet-bar a,#route-map .leaflet-control-attribution,#route-map .leaflet-tooltip {
+  background:#111b14;color:var(--ink);border-color:#405744;
+}
+#route-map .leaflet-control-attribution a {color:#d0ead3}
+#route-map .leaflet-tooltip {font:inherit;font-size:.91rem;box-shadow:none}
+#route-map .leaflet-tooltip-top::before {border-top-color:#405744}
+.route-map-meta {display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 12px;margin-top:8px;color:var(--muted);font-size:.91rem}
+.route-map-legend {display:flex;gap:14px 16px;flex-wrap:wrap;list-style:none;padding:0;margin:0}
+.route-map-legend li {display:flex;align-items:center;gap:7px;white-space:nowrap}
+.route-map-legend i {width:10px;height:10px;display:inline-block;border:1px solid}
+.route-map-legend .fix-dot {color:#edf8ff;background:#edf8ff;border-radius:50%}
+.route-map-legend .target-dot {color:var(--accent);border-width:2px;transform:rotate(45deg)}
+#route-map-status:empty {display:none}
+.route-map-marker::before {content:"";display:block;box-sizing:border-box;width:100%;height:100%;box-shadow:0 0 0 2px #0d1e11}
+.route-map-marker--fix::before {border:3px solid #092119;background:#edf8ff;border-radius:50%;outline:1px solid #edf8ff}
+.route-map-marker--target::before {border:3px solid var(--accent);background:#142c19;border-radius:3px;transform:rotate(45deg)}
+@media (min-width:1100px) {
+  main:has(> #route-map-panel) {display:grid;grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr);column-gap:clamp(25px,2.5vw,48px)}
+  main:has(> #route-map-panel)>:not(.navigation,#route-map-panel) {grid-column:1/-1}
+  #route-map-panel {border-top:1px solid var(--line);margin-top:clamp(20px,2vw,34px);padding-top:18px}
+  .navigation .route {grid-template-columns:minmax(0,1fr) auto;row-gap:12px}
+  .navigation #instructionField {grid-column:1/-1}
+}
+@media (max-width:570px) {#route-map {height:224px}.route-map-meta {font-size:.83rem}}
+</style>
 <!-- WS5 MAP END: CSS -->
 </head>
 <body>
@@ -143,7 +172,16 @@ footer {margin-top:18px;border-top:1px solid var(--line);padding-top:12px;color:
 </section>
 
 <!-- WS5 MAP START: HTML -->
-<div id="route-map-panel"></div>
+<section id="route-map-panel" aria-label="도보 경로 지도">
+  <div id="route-map" aria-label="현재 위치와 안심지킴이집까지의 도보 경로"></div>
+  <div class="route-map-meta">
+    <ul class="route-map-legend" aria-label="지도 범례">
+      <li><i class="fix-dot" aria-hidden="true"></i>현재 위치</li>
+      <li><i class="target-dot" aria-hidden="true"></i>목적지</li>
+    </ul>
+    <p id="route-map-status" role="status">지도 불러오는 중</p>
+  </div>
+</section>
 <!-- WS5 MAP END: HTML -->
 
 <section class="shared" aria-labelledby="cardTitle">
@@ -159,7 +197,163 @@ footer {margin-top:18px;border-top:1px solid var(--line);padding-top:12px;color:
 <footer><span id="sync">마지막 수신 대기</span><a href="/static/rtc_client.html">브라우저 음성 ↗</a></footer>
 </main>
 <!-- WS5 MAP START: JS -->
-<!-- Register the map listener here, before the first state poll. -->
+<script>
+(() => {
+  "use strict";
+  if (new URLSearchParams(location.search).get("mode") === "record") return;
+  const cdn = "https://unpkg.com/leaflet@1.9.4/dist/";
+  const center = [37.5069, 127.0600];
+  const message = document.getElementById("route-map-status");
+  const markers = {fix: null, target: null};
+  let map, outline, line, latest, request, routeId;
+  let context = "", fitPending = false;
+
+  function status(text) {
+    if (message.textContent !== text) message.textContent = text;
+  }
+
+  function loadAsset(node, integrity) {
+    node.integrity = integrity;
+    node.crossOrigin = "anonymous";
+    return new Promise((resolve, reject) => {
+      node.onload = resolve;
+      node.onerror = reject;
+      document.head.append(node);
+    });
+  }
+
+  function position(lat, lng) {
+    return Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180
+      && (lat !== 0 || lng !== 0) ? [lat, lng] : null;
+  }
+
+  function setMarker(kind, coordinates, label) {
+    const marker = markers[kind];
+    if (!coordinates) {
+      if (marker) marker.remove();
+      markers[kind] = null;
+      return;
+    }
+    if (marker && marker.options.alt === label) {
+      marker.setLatLng(coordinates);
+      return;
+    }
+    if (marker) marker.remove();
+    const size = kind === "fix" ? 15 : 20;
+    const tooltip = document.createElement("span");
+    tooltip.textContent = label;
+    markers[kind] = L.marker(coordinates, {
+      alt: label, title: label, zIndexOffset: kind === "fix" ? 500 : 300,
+      icon: L.divIcon({className: `route-map-marker route-map-marker--${kind}`, iconSize: [size, size]}),
+    }).bindTooltip(tooltip, {direction: "top", offset: [0, -size / 2]}).addTo(map);
+    fitPending = true;
+  }
+
+  function fitMap() {
+    const bounds = L.latLngBounds(line.getLatLngs());
+    for (const marker of Object.values(markers)) if (marker) bounds.extend(marker.getLatLng());
+    if (bounds.isValid()) map.fitBounds(bounds, {padding: [28, 28], maxZoom: 17, animate: false});
+    else map.setView(center, 15, {animate: false});
+    fitPending = false;
+  }
+
+  function clearRoute() {
+    routeId = null;
+    outline.setLatLngs([]).remove();
+    line.setLatLngs([]).remove();
+  }
+
+  async function pullRoute(incidentId, placeId) {
+    const controller = new AbortController();
+    request = controller;
+    const timeout = setTimeout(() => controller.abort(), 3300);
+    try {
+      const response = await fetch("/api/nav/route", {
+        cache: "no-store", signal: controller.signal, headers: {"ngrok-skip-browser-warning": "1"},
+      });
+      if (!response.ok) throw new Error("route unavailable");
+      const data = await response.json();
+      if (request !== controller) return;
+      if (data.incident_id !== incidentId || data.place_id !== placeId || !data.route_id) {
+        clearRoute();
+        status("도보 경로 확인 중");
+        return;
+      }
+      if (routeId !== data.route_id) {
+        const points = data.coordinates.map(([lng, lat]) => position(lat, lng));
+        if (points.length < 2 || points.some(point => !point)) throw new Error("invalid route");
+        routeId = data.route_id;
+        outline.setLatLngs(points).addTo(map);
+        line.setLatLngs(points).addTo(map);
+        fitMap();
+      }
+      status("TMAP 도보 경로");
+    } catch {
+      if (request === controller) {
+        clearRoute();
+        status("경로 지도를 불러오지 못했어요");
+      }
+    } finally {
+      clearTimeout(timeout);
+      if (request === controller) request = null;
+    }
+  }
+
+  function update(snapshot) {
+    latest = snapshot;
+    if (!map) return;
+    const incident = snapshot.incident;
+    const nav = incident?.nav;
+    const target = nav?.target;
+    const active = nav?.status === "active" && !!target?.id;
+    const nextContext = JSON.stringify([incident?.incident_id, target?.id, active]);
+    if (nextContext !== context) {
+      request?.abort();
+      request = null;
+      context = nextContext;
+      clearRoute();
+      fitPending = true;
+    }
+
+    const cardFix = incident?.card?.location;
+    const fix = snapshot.settings?.gps_mode === "mock" ? cardFix : snapshot.last_gps || cardFix;
+    const current = incident && position(fix?.lat, fix?.lng);
+    setMarker("fix", current, "현재 위치");
+    setMarker("target", position(target?.lat, target?.lng), target?.name || "목적지");
+    if (fitPending) fitMap();
+
+    if (active) {
+      if (!request) pullRoute(incident.incident_id, target.id);
+    } else {
+      status(current || target ? "" : "위치 수신 대기");
+    }
+  }
+
+  document.addEventListener("sightsos:state", ({detail}) => update(detail));
+  const css = document.createElement("link");
+  css.rel = "stylesheet";
+  css.href = cdn + "leaflet.css";
+  const js = document.createElement("script");
+  js.src = cdn + "leaflet.js";
+  Promise.all([
+    loadAsset(css, "sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="),
+    loadAsset(js, "sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="),
+  ]).then(() => {
+    map = L.map("route-map", {scrollWheelZoom: false}).setView(center, 15);
+    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      maxZoom: 19,
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+    }).addTo(map);
+    outline = L.polyline([], {color: "#102b17", weight: 10, opacity: 0.95, interactive: false}).addTo(map);
+    line = L.polyline([], {color: "#40ff5e", weight: 5, opacity: 1, interactive: false, className: "route-map-line"}).addTo(map);
+    new ResizeObserver(() => {
+      map.invalidateSize({pan: false});
+      if (markers.fix || markers.target) fitMap();
+    }).observe(map.getContainer());
+    if (latest) update(latest);
+  }).catch(() => status("지도를 불러오지 못했어요"));
+})();
+</script>
 <!-- WS5 MAP END: JS -->
 <script>
 "use strict";
