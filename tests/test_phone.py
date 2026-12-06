@@ -195,6 +195,7 @@ async def test_place_call_uses_first_allowlist_number_only(env):
     assert body["To"] == TO and body["From"] == "07000000000" and key == inc.incident_id
     assert body["Url"] == PUBLIC + "/phone/voiceml" and body["StatusCallback"] == PUBLIC + "/phone/status"
     assert body["Method"] == "POST" and body["Timeout"] == 30
+    assert body["Record"] is False                                   # 통화 녹음 끔
     assert "AgentId" not in body and "CallContext" not in body
 
 
@@ -282,7 +283,7 @@ def test_smoke_requires_secret_and_dials_allowlist(client, env):
     r = client.post("/phone/smoke?mode=echo", headers={"X-Tool-Secret": "tool"}).json()
     assert r["ok"] and r["call_id"] == "CA1"
     body, _ = env.created[0]
-    assert body["To"] == TO and body["Url"] == PUBLIC + "/phone/voiceml?mode=echo"
+    assert body["To"] == TO and body["Url"] == PUBLIC + "/phone/voiceml?mode=echo" and body["Record"] is False
     form = voiceml_form("CA1")
     xml = client.post("/phone/voiceml?mode=echo", data=form, headers=signed("/phone/voiceml?mode=echo", form)).text
     assert xml.index("<Say>해커톤 모의 신고입니다.") < xml.index("<Connect>")

@@ -9,7 +9,7 @@
 | F4 `/ws/phone` (160바이트 송신·지터 버퍼·640 push는 ws2 브리지가) | ✅ 가짜 브리지 테스트. **실통화 미확인** |
 | F5 `scripts/smoke_call.py --mode say\|echo\|bridge` | ✅ 작성. **실통화는 사람이 테스트폰 준비됐다고 할 때** |
 | F6 말 끊기(`clear`) | ✅ 구현·테스트. 실통화에서 B 끼어들기와 맞는지 미확인 |
-| F7 녹음 끄는 옵션 | ✅ 확인 (아래) — 적용 여부는 lead/사람 결정 |
+| F7 녹음 끄는 옵션 | ✅ `Record:false` 기본 적용 (실통화 응답 `recording`으로 확인 예정) |
 | F8 통화 종료 요약 | lead가 `on_call_status(completed)`에서 이미 말함 → 중복 방지로 내 쪽 발화 없음. 문장만 `phone_call.summary_for_wearer` |
 
 확인: `uv run pytest tests/test_phone.py` → 31 passed (전체 174 passed).
@@ -33,7 +33,7 @@
 
 ## F7 녹음 (📄 공식 문서 createCall, 12/6 확인)
 - 본문 `Record`(boolean, 선택): 생략하면 발신번호(`From`)의 녹음 설정을 따른다. **`false`면 이 통화는 녹음하지 않는다.** `true`면 번호 설정이 꺼져 있어도 녹음. 계정 녹음이 꺼져 있으면 어느 값이든 녹음 안 함. 실제 여부는 응답 `recording`.
-- 지금 코드는 `Record`를 보내지 않는다 (12/5와 동일: 계정 기본 = 녹음됨, 수신자 고지 필요). 끄려면 `phone_call._call_body`에 `"Record": False` 한 줄. → lead/사람 결정 대기. 실호출로는 미확인.
+- **적용됨 (lead 결정 12/6)**: 모든 발신(인시던트·스모크)에 `"Record": false`를 보낸다 (`phone_call._call_body`). 실제로 꺼졌는지는 첫 실통화의 createCall 응답 `recording` 값으로 확인한다 (서버 로그 `create_call … recording=`, `smoke_call.py` 종료 줄의 `녹음`). 실호출로는 아직 미확인.
 
 ## 실통화 대본 (사람이 테스트폰을 들고 있을 때, ws7 E2E와 겹치지 않게)
 ```bash

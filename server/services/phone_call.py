@@ -100,7 +100,8 @@ def _call_body(mode_query: str = "") -> tuple[dict | None, str | None]:
         return None, "kat_config_missing"
     return {"To": to, "From": kat.normalize_number(settings.KAT_FROM), "Url": f"{base}/phone/voiceml{mode_query}",
             "Method": "POST", "StatusCallback": f"{base}/phone/status",
-            "StatusCallbackEvent": "initiated ringing answered completed", "Timeout": 30}, None
+            "StatusCallbackEvent": "initiated ringing answered completed", "Timeout": 30,
+            "Record": False}, None   # 이 통화는 녹음하지 않는다 (공식 문서 createCall, lead 결정 12/6)
 
 
 def _failed(mode: str, cause: str, agent_b_id: str | None = None) -> CallState:
