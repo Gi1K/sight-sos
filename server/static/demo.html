@@ -113,7 +113,7 @@ footer {margin-top:18px;border-top:1px solid var(--line);padding-top:12px;color:
       <div class="flow-direction"><span class="arrow" aria-hidden="true">←</span><span>B의 확인 요청</span></div>
       <ol class="steps" aria-label="역질의 진행 순서">
         <li>B 질문</li><li>A 착용자 동의</li><li>안경 추가 촬영</li>
-        <li><span id="cardStep">카드 갱신</span></li><li><span id="replyStep">B 답변</span></li>
+        <li><span id="cardStep">카드 갱신 · v+1</span></li><li><span id="replyStep">B 답변</span></li>
       </ol>
       <div class="flow-direction"><span>A의 새 관측</span><span class="arrow" aria-hidden="true">→</span></div>
     </div>
@@ -177,7 +177,7 @@ function showExchange(requests, observations, enabled) {
   const photo = req?.observation_request_id && observations.find(o => o.request_id === req.observation_request_id);
   const version = req?.card_version;
   const updated = Number.isInteger(version) && version > 0;
-  put("cardStep", updated ? "카드 v" + (version - 1) + " → v" + version : "카드 갱신");
+  put("cardStep", updated ? "카드 v" + (version - 1) + " → v" + version : "카드 갱신 · v+1");
   put("replyStep", sent ? "B 답변 전송" : req?.reply_text ? "B 답변 · 미전송" : "B 답변");
   put("replyStatus", sent ? "B 답변 전송" : req?.reply_text ? "B 답변 준비 · 미전송" : "B 답변 대기");
   const checking = status === "asked_wearer" || status === "capturing";
