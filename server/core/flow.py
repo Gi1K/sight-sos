@@ -263,6 +263,18 @@ async def on_photo(request_id: str, path: str, captured_at: int, source: str) ->
         if inc is None or any(item.request_id == request_id for item in inc.card.visual_history):
             return
         evidence = next((item for item in inc.evidence if item.observation_request_id == request_id), None)
+        if evidence is None and not (request_id == inc.capture_request_id
+                                     and inc.capture_status not in ("received", "analyzed")):
+            # 역질의를 기다리는 중에 다른 요청 ID로 사진이 오면(수동 촬영 등) 그 사진을 역질의 답으로 쓴다 (야외 1회차)
+            # 단, 이미 특정 촬영을 요청한(capturing) 경우엔 그 사진만 기다린다 — 동의 전(asked_wearer)일 때만 채택
+            open_ev = next((e for e in reversed(inc.evidence) if e.status == "asked_wearer"), None)
+            if open_ev is not None:
+                open_ev.status = "capturing"
+                open_ev.observation_request_id = request_id
+                if inc.pending_question == "evidence_consent":
+                    inc.pending_question = None
+                incident_log("evidence_photo_adopted", request_id=open_ev.request_id, photo=request_id)
+                evidence = open_ev
         if evidence is not None and evidence.status != "capturing":
             return
         first_capture = evidence is None and inc.capture_request_id == request_id
@@ -688,6 +700,10 @@ def _announce_navigation(run: _Navigation, text: str, *, during_status: str | No
             return
         if during_status is not None and (during_status != status or route_id != run.route_id):
             return
+        if during_status is not None and run.incident.pending_question in ("evidence_consent", "call_consent"):
+            # 착용자 답을 기다리는 동안 일상 길안내 음성은 보류(목적지 변경 안내 등 intro는 그대로) (반이중 마이크 차단으로 '응'이 버려짐, 야외 1회차). HUD는 유지
+            incident_log("nav_voice_held", pending=run.incident.pending_question, text=text)
+            return
         call = run.incident.call.status
         priority = "IGNORE" if call in ("requested", "queued", "initiated", "ringing", "in-progress") else "APPEND"
         await announce(text, priority=priority)
@@ -989,9 +1005,21 @@ async def _evidence_flow_ask(inc: Incident, req: EvidenceRequest) -> None:
     await hub.hud(["Caller asks" if en else "전화 상대 질문", f"{what} 확인" if not en else f"About {what}"[:16],
                    "OK to take photo?" if en else "찍어도 될까요?"], "warn")
     # 되돌아가기·위협 대상 촬영 요구 금지
+    _spawn(_evidence_reask(inc, req), "evidence_reask")
     await announce(f"The person on the call is asking about {what}. If it's safe, may I take one photo of what you see now?"
                    if en else f"전화 상대가 {what}를 묻고 있어요. 안전하다면 지금 보이는 쪽을 한 번 찍어도 될까요?",
                    priority="INTERRUPT")
+
+
+EVIDENCE_REASK_S = 10.0
+
+
+async def _evidence_reask(inc: Incident, req: EvidenceRequest) -> None:
+    await asyncio.sleep(EVIDENCE_REASK_S)
+    if state.incident is inc and req.status == "asked_wearer":
+        incident_log("evidence_reask", request_id=req.request_id)
+        await announce("If it's okay to take the photo, please say yes." if _en()
+                       else "찍어도 되면 '응'이라고 말해 주세요.")
 
 
 async def _evidence_expire(inc: Incident, req: EvidenceRequest) -> None:

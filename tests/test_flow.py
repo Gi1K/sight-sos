@@ -328,3 +328,44 @@ async def test_call_watch_summarizes_and_detects(env, monkeypatch):
     await asyncio.sleep(0.1)
     assert inc.call.dispatch_source == "transcript" and "출동" in inc.call.dispatch_note
     await flow.on_call_status("c1", "completed")
+
+
+async def test_evidence_reask_once_after_10s(env, monkeypatch):
+    monkeypatch.setattr(flow, "EVIDENCE_REASK_S", 0.01)
+    inc = await flow.start_sos(None, "key")
+    await flow.request_evidence(inc.incident_id, "building_number")
+    await asyncio.sleep(0.05)
+    assert env.said.count("찍어도 되면 '응'이라고 말해 주세요.") == 1
+
+
+async def test_photo_during_evidence_wait_is_used_as_answer(env, monkeypatch):
+    from server.core.models import OcrText, VisualObservation
+    import server.services.vlm as vlm
+
+    async def analyze(path, request_id, captured_at, source, purpose="initial"):
+        return VisualObservation(request_id=request_id, captured_at=captured_at, source="rokid_camera", purpose=purpose,
+                                 texts=[OcrText(text="50", confidence="high")], summary="건물번호 50",
+                                 readable=True, model="fake", latency_ms=1)
+
+    monkeypatch.setattr(vlm, "analyze_photo", analyze)
+    inc = await flow.start_sos(None, "key")
+    inc.capture_status = "analyzed"
+    await flow.request_evidence(inc.incident_id, "building_number")
+    await flow.on_photo("manual01", "x.jpg", 5, "rokid_camera")
+    ev = inc.evidence[-1]
+    assert ev.observation_request_id == "manual01" and ev.status == "answered"
+    assert inc.pending_question is None
+    assert "50" in env.told[-1]
+
+
+async def test_nav_voice_held_while_waiting_for_answer(env, monkeypatch):
+    from server.core.models import Facility
+    inc = await flow.start_sos(None, "key")
+    inc.pending_question = "evidence_consent"
+    target = Facility(id="f_00000000", name="x", road_address="y", lat=37.5, lng=127.0, source="t")
+    run = flow._Navigation(inc, target)
+    monkeypatch.setattr(flow, "_navigation", run)
+    inc.nav.status = "active"
+    flow._announce_navigation(run, "다음은 오른쪽이에요", during_status="active", route_id=None)
+    await _settle()
+    assert "다음은 오른쪽이에요" not in env.said
