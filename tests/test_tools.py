@@ -416,7 +416,7 @@ def test_start_sos_evacuation_first(monkeypatch):
     with client() as c:
         r = c.post("/tools/a/startSOS", headers=H, json={"id": "c", "name": "startSOS", "arguments": {"userStatement": "도와줘"}})
     b = r.json()
-    assert b["ok"] and b["say"] == ("같이 있을게요. 가장 가까운 안심지킴이집은 세븐일레븐 대치으뜸점, 311미터예요. 보행자도로를 따라 74m 이동"
+    assert b["ok"] and b["say"] == ("같이 있을게요. 가장 가까운 안심지킴이집은 세븐일레븐 대치으뜸점, 311미터예요. 보행자도로를 따라 74m 이동."
                                     " 신고 전화는 제가 따로 걸게요. 원치 않으면 취소라고 하세요.")
     assert b["data"]["placeId"] == "f_be5ce8e4" and b["data"]["distance_m"] == 311 and b["data"]["nav"]["remaining_m"] == 408
     monkeypatch.setattr(settings, "AUTO_CALL", 0, raising=False)

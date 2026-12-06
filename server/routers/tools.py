@@ -254,7 +254,10 @@ async def _sos_evacuate(inc, data: dict) -> dict:
     dist = evac.get("distance_m")
     place = _t(f"가장 가까운 안심지킴이집은 {evac['name']}" + (f", {dist}미터예요." if dist is not None else "예요."),
                f"The nearest safe house is {evac['name']}" + (f", {dist} meters away." if dist is not None else "."))
-    step = f" {evac['next_instruction']}" if evac.get("next_instruction") else ""
+    step = (evac.get("next_instruction") or "").strip()
+    if step and step[-1] not in ".!?。":
+        step += "."  # TMAP description은 마침표가 없다 → 다음 문장과 붙어 읽히지 않게
+    step = f" {step}" if step else ""
     say = _t("같이 있을게요. ", "I'm with you. ") + place + step + call_line
     return _out(True, say, {**data, "placeId": evac["placeId"], "distance_m": dist, "nav": evac.get("nav"),
                             "next_instruction": evac.get("next_instruction")})
