@@ -1,7 +1,7 @@
 # SIGHT SOS 시연 런북
 
 > **발표 예비안 — 안경 배터리 부족**　실안경 연결을 닫고 아래 3번에서 한 경로만 고른다. 두 경로 모두 서버 설정은 `PHONE_MODE=sim`이다.
-> 1. **회차 준비(lead).** 선택한 경로에 맞게 설정을 반영한다. 설정을 바꿨으면 서버를 재시작한 뒤 `/api/state`의 `settings.phone_mode`와 `auto_call`을 확인한다. 앞 회차의 통화·안경 연결이 종료되면 [인증 초기화 명령](#3-점검과-리허설)으로 빈 인시던트를 준비한다.
+> 1. **회차 준비(lead).** 앞 회차의 통화와 안경 연결을 먼저 종료한다. 선택한 경로의 설정을 바꿨으면 서버를 재시작한다. `/api/state`의 `settings.phone_mode`와 `settings.auto_call`을 확인하고 [인증 초기화 명령](#3-점검과-리허설)으로 빈 인시던트를 준비한다.
 > 2. **화면.** 지도·카드·모의 GPS는 [훈련 상황판](http://127.0.0.1:8000/demo?input=training), OBS 카메라 합성·HUD·말풍선은 [훈련 녹화 화면](http://127.0.0.1:8000/demo?mode=record&input=training)을 연다.
 > 3. **모의 통화 시연**은 `AUTO_CALL=1`에서 `uv run python scripts/fake_glasses.py --gps mock --photo cu --no-audio`를 실행한다. `s`는 SOS, `p`는 다음 촬영에 쓸 표지 교체(CU → 세븐일레븐 → 가림), `w`는 목적지로 10m 이동, `q`는 종료다. 서버의 카운트다운 뒤 모의 수신자가 연결된다. **전화 없는 자동 E2E**는 `AUTO_CALL=0`, `EVIDENCE_ENABLED=1`, `GPS_MODE=live`, `NAV_MODE=tmap`에서 `uv run python scripts/e2e_fake.py`만 실행한다. 자체 가짜 안경으로 CU → 주소판 역질의 → 목적지 교체 → 도착 확인까지 진행한다.
 
