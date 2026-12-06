@@ -7,7 +7,9 @@
 - AgoraService는 프로세스에 1개 (uvicorn 워커 1개).
 """
 import asyncio
+import atexit
 import logging
+import os
 import threading
 import time
 
@@ -22,7 +24,9 @@ CONNECT_TIMEOUT_S = 8.0
 LOG_DIR = ROOT / "runtime" / "agora_log"
 
 _service = None
-_service_lock = threading.Lock()
+_service_lock = threading.RLock()
+_open_conns: set = set()     # 아직 release하지 않은 RTC 연결 (서비스보다 먼저 닫아야 한다)
+_atexit_registered = False
 
 
 def get_service():
@@ -30,6 +34,9 @@ def get_service():
     global _service
     with _service_lock:
         if _service is None:
+            if "PYTEST_CURRENT_TEST" in os.environ and os.environ.get("SIGHTSOS_AGORA_IN_TESTS") != "1":
+                # 테스트는 네이티브 SDK를 띄우지 않는다 (가짜 브리지를 쓴다). 실제 확인은 scripts/bridge_selftest.py
+                raise RuntimeError("AgoraService is disabled under pytest")
             if not settings.AGORA_APP_ID:
                 raise RuntimeError("AGORA_APP_ID가 비어 있습니다 (.env)")
             from agora.rtc.agora_service import AgoraService, AgoraServiceConfig
@@ -43,7 +50,38 @@ def get_service():
             rc = svc.initialize(cfg)
             log.info("agora service initialize rc=%s", rc)
             _service = svc
+            global _atexit_registered
+            if not _atexit_registered:  # release 없이 프로세스가 끝나면 libAgoraRtcKit이 abort한다 (macOS 충돌 창)
+                atexit.register(release_service)
+                _atexit_registered = True
         return _service
+
+
+def release_service() -> None:
+    """프로세스 종료 전에 부른다 (블로킹, 여러 번 불러도 됨): 열린 연결을 모두 닫고 AgoraService를 release."""
+    global _service
+    with _service_lock:
+        for conn in list(_open_conns):
+            _release_conn(conn)
+        svc, _service = _service, None
+        if svc is not None:
+            try:
+                svc.release()
+                log.info("agora service released")
+            except Exception:
+                log.exception("agora service release failed")
+
+
+def _release_conn(conn) -> None:
+    with _service_lock:
+        if conn not in _open_conns:
+            return
+        _open_conns.discard(conn)
+        try:
+            conn.disconnect()
+            conn.release()
+        except Exception:
+            log.exception("agora connection release failed")
 
 
 class AgoraAudioBridge:
@@ -128,7 +166,10 @@ class AgoraAudioBridge:
         pub = RtcConnectionPublishConfig(
             audio_profile=AudioProfileType.AUDIO_PROFILE_DEFAULT, audio_scenario=AudioScenarioType.AUDIO_SCENARIO_AI_SERVER,
             is_publish_audio=True, is_publish_video=False, audio_publish_type=AudioPublishType.AUDIO_PUBLISH_TYPE_PCM)
-        conn = get_service().create_rtc_connection(conn_cfg, pub)
+        with _service_lock:
+            conn = get_service().create_rtc_connection(conn_cfg, pub)
+            _open_conns.add(conn)
+        self._conn = conn  # 접속 실패로 빠져나가도 _release가 닫을 수 있게 먼저 잡아 둔다
         self._conn_obs = ConnObs()
         rc_reg = conn.register_observer(self._conn_obs)
         rc_connect = conn.connect(self.token, self.channel, self.uid)
@@ -136,7 +177,6 @@ class AgoraAudioBridge:
         self._obs = Obs()
         rc_obs = conn.register_audio_frame_observer(self._obs, 0, None)
         rc_pub = conn.publish_audio()
-        self._conn = conn
         self.started_at = time.monotonic()
         log.info("bridge start channel=%s uid=%s listen=%s rc: observer=%s connect=%s params=%s audio_obs=%s publish=%s",
                  self.channel, self.uid, self.listen_uid, rc_reg, rc_connect, rc_params, rc_obs, rc_pub)
@@ -202,13 +242,8 @@ class AgoraAudioBridge:
 
     def _release(self) -> None:
         conn, self._conn = self._conn, None
-        if conn is None:
-            return
-        try:
-            conn.disconnect()
-            conn.release()
-        except Exception:
-            log.exception("bridge release failed channel=%s", self.channel)
+        if conn is not None:
+            _release_conn(conn)
 
     async def close(self) -> None:
         if self._closed:

@@ -72,3 +72,15 @@ await manager.close_phone_bridge(seq)           # 지표를 인시던트 로그�
 WHIP이 실기기에서 실패했을 때만(bridge 예비):
 5. `.env`에 `GLASSES_AUDIO=bridge`, `DEBUG_TONE=1` → 앱을 열면 **1초 "삐" 소리**가 안경 스피커에서 나는지(서버→안경 PCM 재생 확인).
 6. 말했을 때 서버 로그 종료 줄의 `mic_frames`가 늘어나는지, 에이전트가 말하는 동안 `mic_dropped`가 늘어나는지(반이중).
+
+## 12:10 충돌 창 수정 (libAgoraRtcKit abort)
+- 원인: `AgoraService`를 initialize만 하고 release 없이 프로세스가 끝나면 libAgoraRtcKit이 종료 때 `abort()` → macOS "Python이 예기치 않게 종료됨" 창 + `~/Library/Logs/DiagnosticReports/Python-*.ips`.
+- 수정: `agora_bridge.release_service()`(열린 연결 disconnect·release → `svc.release()`, 여러 번 호출 가능) + `get_service()`가 `atexit.register(release_service)`. 셀프테스트는 끝에 직접 release.
+- pytest 중에는 `get_service()`가 `RuntimeError`를 낸다(`PYTEST_CURRENT_TEST`). 실제 SDK 확인은 `scripts/bridge_selftest.py`로만. 굳이 테스트에서 띄우려면 `SIGHTSOS_AGORA_IN_TESTS=1`.
+- 확인(각각 실행 후 .ips 개수 14 → 14 그대로): `python -c get_service()` 뒤 정상 종료 / release 뒤 `os._exit` / release 뒤 정상 종료 / 셀프테스트 / `--load` / 전체 pytest.
+- release 뒤에도 종료 때 `spdlog fatal error: Cannot use size() on closed file`이 stderr에 찍히지만 충돌 보고서는 생기지 않는다(무해).
+- `uvicorn --reload`는 자식 프로세스를 SIGTERM으로 내리고 uvicorn이 정상 종료 절차를 밟으므로 atexit이 돈다. 그래도 lifespan 종료에서 `await asyncio.to_thread(release_service)`를 부르는 게 확실하다(lead에게 요청).
+
+## 지표 스크립트 `scripts/metrics.py` (L8)
+- `uv run python scripts/metrics.py [DEMO-003 …] [--last] [--json]` — `sos`마다 실행 1건으로 나눠 SOS→첫 카드 / SOS→발신 요청 / 요청→연결 / 역질의 왕복 / 브리지 간격을 표로.
+- 주의: 다른 레인의 pytest가 `runtime/logs/DEMO-001.jsonl`에 가짜 실행을 많이 쌓는다(12:10 기준 173건, 통화 연결 0.0초 같은 값). 발표 숫자는 `--last`나 특정 인시던트로 뽑을 것. 테스트가 로그를 임시 폴더에 쓰게 하는 건 lead `tests/conftest.py` 몫.

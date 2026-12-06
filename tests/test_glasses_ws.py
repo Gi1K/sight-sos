@@ -219,3 +219,31 @@ async def test_bridge_queue_drops_oldest_and_clears():
 def test_phone_channel_name():
     assert manager.phone_channel(1) == "sos-phone-001"
     assert manager.phone_channel(12) == "sos-phone-012"
+
+
+def test_service_is_not_started_under_pytest_and_release_closes_connections(monkeypatch):
+    """테스트에서는 네이티브 SDK를 띄우지 않는다. release_service는 연결 → 서비스 순서로 닫는다 (가짜로 확인)."""
+    from server.bridge import agora_bridge
+    assert agora_bridge._service is None
+    with pytest.raises(RuntimeError):
+        agora_bridge.get_service()
+    order = []
+
+    class Conn:
+        def disconnect(self): order.append("disconnect")
+        def release(self): order.append("conn.release")
+
+    class Svc:
+        def release(self): order.append("svc.release")
+
+    conn = Conn()
+    monkeypatch.setattr(agora_bridge, "_service", Svc())
+    agora_bridge._open_conns.add(conn)
+    b = AgoraAudioBridge("c", "9001", "")
+    b._conn = conn
+    agora_bridge.release_service()
+    assert order == ["disconnect", "conn.release", "svc.release"]
+    assert agora_bridge._service is None and not agora_bridge._open_conns
+    b._release()                       # 이미 닫힌 연결을 다시 닫지 않는다
+    agora_bridge.release_service()     # 여러 번 불러도 된다
+    assert order == ["disconnect", "conn.release", "svc.release"]

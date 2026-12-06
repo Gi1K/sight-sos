@@ -16,7 +16,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from server.bridge.agora_bridge import AgoraAudioBridge, get_service  # noqa: E402
+from server.bridge.agora_bridge import AgoraAudioBridge, get_service, release_service  # noqa: E402
 from server.bridge.manager import bridge_token  # noqa: E402
 
 FRAME = 640  # 20ms
@@ -113,7 +113,8 @@ async def main() -> int:
 
 
 if __name__ == "__main__":
-    code = asyncio.run(main())
-    sys.stdout.flush()
-    import os
-    os._exit(code)  # 네이티브 SDK 스레드가 인터프리터 종료를 붙잡지 않게
+    try:
+        code = asyncio.run(main())
+    finally:
+        release_service()  # release 없이 끝나면 네이티브 SDK가 abort한다
+    sys.exit(code)
