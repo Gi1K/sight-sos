@@ -154,6 +154,9 @@ class EvidenceRequest(BaseModel):              # 역질의 (핵심)
     asked_at: int
     status: Literal["asked_wearer", "declined", "capturing", "answered", "failed", "expired"]
     observation_request_id: str | None = None
+    card_version: int | None = None           # 관측 반영 직후 카드 session_version
+    reply_text: str | None = None             # B에게 전한 문장 (정제됨)
+    reply_sent_at: int | None = None          # Agora speak 성공 직후 epoch ms, 미송신 None
 
 class Incident(BaseModel):
     incident_id: str

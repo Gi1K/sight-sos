@@ -164,7 +164,7 @@ async def _on_capture_failed(request_id: str, error: str) -> None:
         if ev.status == "capturing":
             ev.status = "failed"
             incident_log("evidence_failed", request_id=ev.request_id, error=error)
-            await tell_agent_b(inc.incident_id, "Couldn't confirm it from a photo." if _en() else "사진으로는 확인이 안 돼요.")
+            await _reply_evidence(inc, ev, "Couldn't confirm it from a photo." if _en() else "사진으로는 확인이 안 돼요.")
         return
     if request_id in ("", inc.capture_request_id) and inc.capture_status == "pending":
         await _proceed_without_photo(inc, reason=error or "capture_failed")
@@ -270,6 +270,8 @@ async def on_photo(request_id: str, path: str, captured_at: int, source: str) ->
         if evidence is not None:
             evidence.status = "answered" if fresh and fresh.readable and fresh.texts else "failed"
         _touch_card()
+        if evidence is not None:
+            evidence.card_version = inc.card.session_version
 
         match = inc.card.official_registry_match
         incident_log("card", request_id=request_id, version=inc.card.session_version, purpose=purpose,
@@ -295,7 +297,7 @@ async def on_photo(request_id: str, path: str, captured_at: int, source: str) ->
                 sentence += " Shall I place the test report call?" if _en() else " 테스트 신고 전화를 걸까요?"
 
     if evidence is not None:
-        await tell_agent_b(inc.incident_id, sentence)
+        await _reply_evidence(inc, evidence, sentence)
         return
     if offer_call:
         await hub.hud(["Photo checked" if _en() else "사진 확인됨", "Call test line?" if _en() else "신고 전화 걸까요?", ""], "info")
@@ -717,7 +719,7 @@ async def _evidence_expire(inc: Incident, req: EvidenceRequest) -> None:
     if inc.pending_question == "evidence_consent":
         inc.pending_question = None
     incident_log("evidence_expired", request_id=req.request_id)
-    await tell_agent_b(inc.incident_id, "It can't be confirmed right now." if _en() else "지금은 확인이 안 돼요.")
+    await _reply_evidence(inc, req, "It can't be confirmed right now." if _en() else "지금은 확인이 안 돼요.")
 
 
 async def answer_evidence_request(consent: bool) -> dict:
@@ -731,8 +733,8 @@ async def answer_evidence_request(consent: bool) -> dict:
     if not consent:
         pending.status = "declined"
         await hub.hud(["", "", ""], "info")
-        _spawn(tell_agent_b(inc.incident_id, "They said it's hard to check right now." if _en()
-                            else "본인이 지금은 확인하기 어렵대요."), "evidence_declined")
+        _spawn(_reply_evidence(inc, pending, "They said it's hard to check right now." if _en()
+                               else "본인이 지금은 확인하기 어렵대요."), "evidence_declined")
         return {"ok": True, "say": "Okay, don't push yourself." if _en() else "알겠어요. 무리하지 마세요."}
     pending.status = "capturing"
     pending.observation_request_id = uuid.uuid4().hex[:8]
@@ -758,8 +760,19 @@ async def _finish_evidence(inc: Incident, req: EvidenceRequest, obs) -> None:
     req.status = "answered" if obs.readable and obs.texts else "failed"
     incident_log("evidence_done", request_id=req.request_id, status=req.status, said=sentence,
                  round_trip_ms=now_ms() - req.asked_at)
-    await tell_agent_b(inc.incident_id, sentence)
+    req.card_version = inc.card.session_version
+    await _reply_evidence(inc, req, sentence)
     await announce("Thanks. I passed it on to the call." if _en() else "고마워요. 전화 상대에게 전했어요.")
+
+
+async def _reply_evidence(inc: Incident, req: EvidenceRequest, text: str) -> None:
+    """역질의 결과를 B에게 전하고, 무엇을 언제 실제로 전했는지 기록한다 (상황판이 정직하게 표시)."""
+    req.reply_text = clip_utf8(text)
+    sent = await tell_agent_b(inc.incident_id, req.reply_text)
+    if sent:
+        req.reply_sent_at = now_ms()
+    incident_log("evidence_reply", request_id=req.request_id, text=req.reply_text, sent=bool(sent),
+                 card_version=req.card_version)
 
 
 # ───────────── 말하기 ─────────────
@@ -779,20 +792,22 @@ async def announce(text: str, priority: str = "APPEND") -> None:
         log.exception("announce failed")
 
 
-async def tell_agent_b(incident_id: str, text: str) -> None:
+async def tell_agent_b(incident_id: str, text: str) -> bool:
     inc = state.incident
     text = clip_utf8(text)
     incident_log("tell_agent_b", text=text)
     if not inc or inc.incident_id != incident_id or not inc.call.agent_b_id:
         log.info("tell_agent_b (B 없음): %s", text)
-        return
+        return False
     try:
         from server.services import agora_agents
         await agora_agents.speak(inc.call.agent_b_id, text, priority="APPEND")
+        return True
     except ModuleNotFoundError:
         log.info("tell_agent_b (agora_agents 없음): %s", text)
     except Exception:
         log.exception("tell_agent_b failed")
+    return False
 
 
 async def register_agent_a(agent_id: str, channel: str, agent_uid: str) -> None:

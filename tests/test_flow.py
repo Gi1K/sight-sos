@@ -135,6 +135,8 @@ async def test_evidence_consent_sends_capture(env):
     await flow._finish_evidence(inc, ev, obs)
     assert ev.status == "answered"
     assert env.told[-1] == "방금 찍은 사진에 테헤란로88길 10 글자가 보였어요."
+    assert ev.card_version == inc.card.session_version
+    assert ev.reply_text == env.told[-1] and ev.reply_sent_at is None  # 가짜 tell_agent_b는 송신 실패(None)
 
 
 async def test_evidence_decline_and_expire_and_disabled(env, monkeypatch):
@@ -144,6 +146,7 @@ async def test_evidence_decline_and_expire_and_disabled(env, monkeypatch):
     await _settle()
     assert inc.evidence[-1].status == "declined"
     assert env.told[-1] == "본인이 지금은 확인하기 어렵대요."
+    assert inc.evidence[-1].reply_text == "본인이 지금은 확인하기 어렵대요."
     assert (await flow.answer_evidence_request(True))["ok"] is False
 
     monkeypatch.setattr(flow, "EVIDENCE_TIMEOUT_S", 0.01)
@@ -180,3 +183,17 @@ async def test_voice_statement_after_key_sos_updates_card(env):
     await flow.start_sos("누가 계속 따라와요", "voice")  # 같은 진술은 버전을 올리지 않음
     assert inc.card.session_version == v + 1
     assert len(env.sent) == 1  # capture는 한 번만
+
+
+async def test_evidence_reply_sent_at_only_when_speak_succeeds(env, monkeypatch):
+    async def tell_ok(incident_id, text):
+        env.told.append(text)
+        return True
+
+    monkeypatch.setattr(flow, "tell_agent_b", tell_ok)
+    inc = await flow.start_sos(None, "key")
+    await flow.request_evidence(inc.incident_id, "sign")
+    await flow.answer_evidence_request(False)
+    await _settle()
+    ev = inc.evidence[-1]
+    assert ev.reply_text == "본인이 지금은 확인하기 어렵대요." and ev.reply_sent_at
