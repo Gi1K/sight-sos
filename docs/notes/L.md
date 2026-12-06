@@ -94,3 +94,4 @@
 - [14:2x] DEMO-001(실내 14:21:30) 자동 발신 성공: SOS→5초→발신→ringing→in-progress 14:21:54→completed 14:21:55(1초, normal_clearing) — 통화가 1초라 요약 빈 게 정상. /api/reset(재시작 없음, 안경 연결 유지)
 - [14:26] 실발신 차단: .env PHONE_MODE=browser(PSTN 없음, B만 뜸)로 재시작. AUTO_CALL=1 유지(발신 대신 B만). ws6 PHONE_MODE=sim 커밋 대기 → sim으로 재시작·E2E 예정. 실제 전화 시연 때 PHONE_MODE=agora_bridge로 복귀
 - [역질의 보강] ws3 3c7a689: B는 건물번호·간판·주소판·주변이 정보에 없으면(판독 불가·사진 없음 포함) 먼저 requestEvidence, '확인이 안 됐어요'는 ok=false일 때만. prompt_eval 구판 6/15 실패 재현 → 신판 15/15, 전체 46/46. 프롬프트는 B 생성 때 읽어 재시작 없이 다음 통화부터
+- [야외 1회차 DEMO-003 대응] 역질의 '찍어도 될까요?' 뒤 A 도구 0건→60초 만료. 수정(커밋, 운용 미반영 — 재시작은 사람 허락 때): ① evidence_consent·call_consent 대기 중 일상 길안내 음성 보류(목적지 변경 안내는 유지, HUD 유지) ② 10초 무응답이면 '찍어도 되면 응이라고 말해 주세요' 1회 ③ 동의 전(asked_wearer) 다른 ID로 들어온 사진을 역질의 답으로 채택(이미 특정 촬영 요청 중이면 그 사진만). pytest 248
