@@ -33,3 +33,5 @@
 - [분담] on_photo=ws4, 길안내 함수=ws5 (CHANGE_REQUESTS 12:00·12:05 결정)
 - [대기] /ws/glasses(ws2), /tools(ws3), phone(ws6) 라우터 → 커밋되면 G1·G3·G4
 - 현재 스위치: GPS_MODE=live, NAV_MODE=tmap, PHONE_MODE=agora_bridge, GLASSES_AUDIO=whip, EVIDENCE_ENABLED=1, VLM gpt-6-luna
+- [완료] POST /api/reset(리허설 초기화, seq 유지), 종료 시 Agora release_service — 1c8e150. 서버는 127.0.0.1·재시작 없음(사람 결정, Agora abort 방지)
+- [게이트 진행] ws7 무발신 키 SOS 실서버 PASS(hello/GPS→capture→JPEG→카드 v2→call_consent, HUD 미러 일치). ws1 실제 안경 제어 모듈 실서버 PASS(hello_ack→key SOS→capture→capture_done 실패→'사진 못 받음/위치로 계속' HUD). G1(음성)·G3·G4는 ws3 /tools·agora_agents, ws6 phone 대기
