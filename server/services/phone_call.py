@@ -1,0 +1,212 @@
+"""발신과 통화 기록 (docs/03_CONTRACTS.md §7 WS6, 06_AGENT_B_PHONE.md).
+
+- 수신 번호는 `settings.allowlist[0]`뿐. 인시던트당 통화 1개 (실패로 끝났을 때만 다시 걸 수 있다).
+- `call_id → CallRecord(incident, seq, agent_b_id, 1회용 token)` 을 들고 있고 `/phone/voiceml`·`/ws/phone`이 확인한다.
+- 카드는 건드리지 않는다. `CallState`를 돌려주면 `core.flow`가 반영한다.
+"""
+import asyncio
+import importlib
+import logging
+import secrets
+import time
+from dataclasses import dataclass, field
+
+from server.config import settings
+from server.core.models import CallState, Incident
+from server.core.state import now_ms
+from server.services import koreaaitel as kat
+
+log = logging.getLogger("sightsos.phone")
+
+DISCLAIMER = {"ko": "해커톤 모의 신고입니다. 실제 긴급상황이 아닙니다.",
+              "en": "This is a hackathon drill call, not a real emergency."}
+OPENING = {"ko": "안녕하세요. 해커톤 모의 신고입니다. 실제 긴급상황이 아닙니다. 궁금한 거 물어보시면 확인된 것만 말씀드릴게요.",
+           "en": "Hello. This is a hackathon drill call, not a real emergency. Ask me anything and I'll tell you only what is confirmed."}
+RETRYABLE = frozenset({"failed", "busy", "no-answer", "canceled", "rejected"})
+MAX_ATTEMPTS = 3
+TOKEN_TTL_S = 45  # VoiceML 응답 뒤 이 시간 안에 Stream start가 와야 한다
+
+
+@dataclass
+class CallRecord:
+    call_id: str
+    kind: str                         # "bridge" | "say" | "echo"
+    incident_id: str | None = None
+    seq: int | None = None
+    agent_b_id: str | None = None
+    token: str | None = None          # 1회용. start에서 쓰면 None
+    token_expiry: float = 0.0
+    status: str = "queued"
+    created: float = field(default_factory=time.monotonic)
+    stream_started: bool = False
+    finished: bool = False
+
+
+_calls: dict[str, CallRecord] = {}
+_by_incident: dict[str, CallState] = {}
+_attempts: dict[str, int] = {}
+_lock = asyncio.Lock()
+
+
+def lang() -> str:
+    return "en" if settings.DEMO_LANG == "en" else "ko"
+
+
+def reset() -> None:
+    """테스트용."""
+    _calls.clear()
+    _by_incident.clear()
+    _attempts.clear()
+
+
+def record(call_id: str | None) -> CallRecord | None:
+    return _calls.get(call_id or "")
+
+
+def issue_token(rec: CallRecord) -> str | None:
+    """VoiceML 응답에 넣을 1회용 토큰. 이미 Stream이 시작됐거나 끝난 통화면 None."""
+    if rec.stream_started or rec.finished:
+        return None
+    rec.token = rec.token or secrets.token_urlsafe(32)
+    rec.token_expiry = time.monotonic() + TOKEN_TTL_S
+    return rec.token
+
+
+def consume_token(rec: CallRecord, supplied: object) -> bool:
+    ok = (bool(rec.token) and isinstance(supplied, str) and time.monotonic() <= rec.token_expiry
+          and secrets.compare_digest(rec.token.encode(), supplied.encode()))
+    if ok:
+        rec.token = None
+        rec.stream_started = True
+    return ok
+
+
+def _agents():
+    return importlib.import_module("server.services.agora_agents")
+
+
+def _call_body(mode_query: str = "") -> tuple[dict | None, str | None]:
+    """(본문, 오류 원인). 수신은 allowlist 첫 번호만."""
+    allow = settings.allowlist
+    if not allow:
+        return None, "allowlist_empty"
+    to = kat.normalize_number(allow[0])
+    if not kat.is_mobile(to):
+        return None, "allowlist_not_mobile"
+    base = settings.PUBLIC_BASE_URL.rstrip("/")
+    if not base.startswith("https://"):
+        return None, "public_base_url_missing"
+    if not (settings.KAT_API_KEY and settings.KAT_ACCOUNT_ID and settings.KAT_FROM and settings.KAT_WEBHOOK_SECRET):
+        return None, "kat_config_missing"
+    return {"To": to, "From": kat.normalize_number(settings.KAT_FROM), "Url": f"{base}/phone/voiceml{mode_query}",
+            "Method": "POST", "StatusCallback": f"{base}/phone/status",
+            "StatusCallbackEvent": "initiated ringing answered completed", "Timeout": 30}, None
+
+
+def _failed(mode: str, cause: str, agent_b_id: str | None = None) -> CallState:
+    log.warning("place_call failed: %s", cause)
+    return CallState(mode=mode, status="failed", hangup_cause=cause, agent_b_id=agent_b_id, updated_at=now_ms())
+
+
+async def place_call(incident: Incident) -> CallState:
+    """PHONE_MODE 분기, allowlist, 중복 방지. 예외를 던지지 않고 실패는 status=failed + hangup_cause."""
+    iid = incident.incident_id
+    async with _lock:
+        prev = _by_incident.get(iid)
+        if prev and prev.status not in RETRYABLE:
+            return prev.model_copy()                       # 인시던트당 통화 1개
+        attempt = _attempts.get(iid, 0) + 1
+        if attempt > MAX_ATTEMPTS:
+            return _failed(prev.mode if prev else "agora_bridge", "too_many_attempts")
+        _attempts[iid] = attempt
+        result = await _place(incident, attempt)
+        _by_incident[iid] = result
+        return result.model_copy()
+
+
+async def _place(incident: Incident, attempt: int) -> CallState:
+    mode = "browser" if settings.PHONE_MODE == "browser" else "agora_bridge"
+    body = None
+    if mode == "agora_bridge":                              # 에이전트를 띄우기 전에 발신 조건부터 확인
+        body, cause = _call_body()
+        if body is None:
+            return _failed(mode, cause or "config")
+    try:
+        agent_b_id = await _agents().start_agent_b(incident)
+    except Exception as e:
+        log.exception("start_agent_b failed")
+        return _failed(mode, f"agent_b_start_failed:{type(e).__name__}")
+    if mode == "browser":                                   # 발신 없음. 브라우저 클라이언트가 uid 9001로 들어온다
+        return CallState(mode="browser", status="in-progress", agent_b_id=agent_b_id, updated_at=now_ms())
+
+    key = incident.incident_id if attempt == 1 else f"{incident.incident_id}-{attempt}"
+    try:
+        data = await kat.create_call(body, key)
+        call_id = kat.call_id_of(data)
+        if not call_id:
+            raise kat.KatError(502, {"code": "no_call_id"})
+    except Exception as e:
+        cause = e.cause if isinstance(e, kat.KatError) else f"create_call:{type(e).__name__}"
+        await _leave(agent_b_id)
+        return _failed(mode, cause, agent_b_id)
+    status = data.get("status") if data.get("status") in ("queued", "initiated", "ringing", "in-progress") else "queued"
+    _calls[call_id] = CallRecord(call_id=call_id, kind="bridge", incident_id=incident.incident_id, seq=incident.seq,
+                                 agent_b_id=agent_b_id, status=status)
+    log.info("call placed incident=%s call=%s to=%s recording=%s", incident.incident_id, call_id,
+             kat.mask(body["To"]), data.get("recording"))
+    return CallState(mode=mode, status=status, call_id=call_id, agent_b_id=agent_b_id, updated_at=now_ms())
+
+
+async def place_smoke(kind: str) -> CallRecord:
+    """스모크(say|echo): 인시던트 없이 allowlist 첫 번호로 1통. 실패는 KatError/ValueError."""
+    if kind not in ("say", "echo"):
+        raise ValueError("kind")
+    body, cause = _call_body(f"?mode={kind}")
+    if body is None:
+        raise ValueError(cause)
+    data = await kat.create_call(body, f"smoke-{kind}-{int(time.time())}")
+    call_id = kat.call_id_of(data)
+    if not call_id:
+        raise kat.KatError(502, {"code": "no_call_id"})
+    rec = _calls[call_id] = CallRecord(call_id=call_id, kind=kind, status=data.get("status") or "queued")
+    return rec
+
+
+async def _leave(agent_b_id: str | None) -> None:
+    if not agent_b_id:
+        return
+    try:
+        await _agents().leave(agent_b_id)
+    except Exception:
+        log.exception("leave agent B failed")
+
+
+async def finish(rec: CallRecord) -> None:
+    """통화 정리 (여러 번 불러도 된다): 에이전트 B 종료."""
+    if rec.finished:
+        return
+    rec.finished = True
+    rec.token = None
+    await _leave(rec.agent_b_id)
+
+
+async def note_status(rec: CallRecord, status: str) -> None:
+    """StatusCallback 반영. Stream 없이 끝난 통화(안 받음 등)는 여기서 B를 내보낸다."""
+    rec.status = status
+    if rec.incident_id and rec.incident_id in _by_incident:
+        st = _by_incident[rec.incident_id]
+        if st.call_id == rec.call_id:
+            st.status = status  # type: ignore[assignment]
+    if status in kat.TERMINAL and not rec.stream_started:
+        await finish(rec)
+
+
+def summary_for_wearer(status: str, duration_s: int | None, hangup_cause: str | None) -> str | None:
+    """통화가 끝났을 때 A가 착용자에게 전할 한 문장 (상호작용 ③). 사실만."""
+    en = lang() == "en"
+    if status == "completed":
+        if duration_s:
+            return (f"The drill call has ended. It lasted about {duration_s} seconds." if en
+                    else f"모의 신고 전화가 끝났어요. {duration_s}초쯤 통화했어요.")
+        return "The drill call has ended." if en else "모의 신고 전화가 끝났어요."
+    return None  # 실패류 안내는 core.flow.on_call_status가 한다
